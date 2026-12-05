@@ -204,7 +204,7 @@ fn main() {
             println!("  event: {ev}");
         }
         // POINT_ONSCREEN payloads across main + missions.
-        let mut dump = |label: &str, vm: &Vm, key: Option<&str>| {
+        let dump = |label: &str, vm: &Vm, key: Option<&str>| {
             let prog = match key {
                 Some(k) => vm.mission_program(k),
                 None => Some(vm.main_program()),

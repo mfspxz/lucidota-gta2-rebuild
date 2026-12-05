@@ -1,0 +1,13 @@
+[package]
+name = "gta2-engine"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Clean-room 1-for-1 rebuild of GTA2's engine in Rust (DEC-2026-D6). Loads the operator's own copy of the game data at runtime; ships no Rockstar assets. See ../CHARTER.md and ../PROVENANCE.md."
+
+[dependencies]
+gta2 = { package = "gta2-recreation", path = "../../gta2" }
+
+[[bin]]
+name = "gta2-rebuild"
+path = "src/main.rs"

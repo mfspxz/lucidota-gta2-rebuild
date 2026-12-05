@@ -1,0 +1,28 @@
+Title -> ModeSelect (confirm)
+ModeSelect -> Loading (confirm bil)
+Loading -> InLevel (loaded)
+InLevel -> ModeSelect (leave level)
+ModeSelect: select downtown-2p
+ModeSelect: select downtown-3p
+ModeSelect: select downtown-4p
+ModeSelect: select downtown-5p
+ModeSelect: select downtown-6p
+ModeSelect: select industrial-2p
+ModeSelect: select industrial-3p
+ModeSelect: select industrial-4p
+ModeSelect: select industrial-5p
+ModeSelect: select industrial-6p
+ModeSelect: select lorne2e
+ModeSelect: select lorne2h
+ModeSelect: select lorne2m
+ModeSelect: select mike1e
+ModeSelect: select mike1h
+ModeSelect: select mike1m
+ModeSelect: select mike2e
+ModeSelect: select mike2h
+ModeSelect: select mike2m
+ModeSelect -> Loading (confirm mike2m)
+Loading -> InLevel (loaded)
+InLevel -> LevelFinished (FINISH_LEVEL event)
+LevelFinished -> ModeSelect (confirm after finish)
+ModeSelect -> Title (back)

@@ -1,0 +1,97 @@
+# BACKUP — GTA2 rebuild programme
+
+Standing procedure, per the operator's order of 2026-12-05 00:56 MST:
+**all source code for rebuilds → GitHub; all release binaries, notes,
+RFCs and asset dumps → Google Drive.** Work done on this VM must not
+be able to disappear. This file is the procedure; the log at the
+bottom receipts each run. Repeat it at every milestone.
+
+## Routes (verified 2026-12-05)
+
+### GitHub — source
+
+- Repo: **mfspxz/lucidota-gta2-rebuild** (private; created 2026-12-05
+  via the API, id 1484441965). Layout mirrors the local trees:
+  `gta2/` = format layer (`rea-lab/recreation/gta2`), `gta2-rebuild/`
+  = this tree, minus `target/` and `.git/`.
+- Transport: shell git/curl to github.com is proxy-403 on this VM and
+  the file PAT at `~/workspace/keys/GITHUB_PAT` is dead (401). The
+  working route is the vault-PAT connector helper
+  (`~/workspace/custom-connectors/custom.github/bin/github_api.py`)
+  imported **in-process** by the driver
+  `~/workspace/bin/gta2-backup-push.py` — in-process because the
+  helper's `--json` argv cannot carry large base64 payloads
+  (MAX_ARG_STRLEN). The token never appears in any process listing.
+- Run: `python3 ~/workspace/bin/gta2-backup-push.py [path ...]`
+  (no args = full carry of both trees + repo README).
+- Verify after every push: `GET /repos/mfspxz/lucidota-gta2-rebuild/git/trees/main?recursive=1`
+  and compare every blob's git SHA-1 against locally computed blob
+  SHAs of the same files. A push is not done until the tree compare
+  prints MATCH.
+- Never force-push. Never touch the old diverged estate repos from
+  this procedure; they are a separate repair.
+
+### Google Drive — binaries, notes, RFCs, asset dumps
+
+- Folder structure (created 2026-12-05):
+  `Lucidota Backups` (15T17XXEbq_A2sENiV_8qwqxbsTDe_ayi) /
+  `gta2-rebuild` (1ItF7noCPg3V3aFJpFaIqO5y8QEIvaHxD) /
+  `binaries` (14e-ap6zjmVcQxdqSClRsUVJ7gVqw6o5c),
+  `notes` (1J4qfeh2LNDEAnukfJgiAxnRW_p0yNhNh),
+  `rfcs` (1Fj63tnViseYVje91_3CSHDMiTNsEEwDA),
+  `asset-dumps` (12N2BmeufZDIxUg7MOwG0UOTdA63tisjp).
+- Upload: `/opt/hatch/bin/hatch_gws_cli drive +upload <abs path> --parent <folder id> [--name <name>]`.
+- What goes where:
+  - `binaries/` — release binaries from `target/release/`.
+  - `notes/` — the investigation report and lessons
+    (`results/INV-2026-002-GTA2.md`, `results/GTA2-LESSONS.md`).
+  - `rfcs/` — a dated zip of both trees' `receipts/` dirs plus
+    CHARTER.md and both PROVENANCE.md files.
+  - `asset-dumps/` — the INV-2026-002 evidence tree (zipped), the
+    sandbox target's ACQUISITION.md, SHA-256 manifests, and the
+    canonical acquired artifact itself (see below).
+- Verify after every upload: list the folder and compare each file's
+  `size` and `md5Checksum` against local `stat`/`md5sum`. An upload
+  is not done until every checksum matches.
+- The sandbox target's `extracted/` tree (392 files, ~1.1 GB of the
+  operator's own game copy, extracted) is **not** uploaded file by
+  file. It is covered by (a) the canonical `GTA2INSTALLER.ZIP` in
+  `asset-dumps/` — the byte-identical artifact it was extracted
+  from, (b) `extracted-manifest.sha256` beside it (per-file SHA-256
+  for all 392 files), and (c) the documented extraction procedure in
+  the Phase 1 receipts. No Rockstar data goes to GitHub, ever
+  (charter rule 1); Drive carries the operator's own copy as his
+  private backup only.
+
+## Log
+
+### Run 1 — 2026-12-05 (initial carry)
+
+- Inventory: `recreation/gta2` 33 source files / 484 KB (excl.
+  target); `recreation/gta2-rebuild` 22 source files / 3.0 MB;
+  evidence tree 46 files / 8.9 MB; sandbox target INV-2026-002 1.5 GB
+  (345 MB installer ZIP + 1.1 GB extracted).
+- GitHub: repo created (201). First full push 55/56 — one transient
+  TLS failure (`wil-spawn-region.png`), retried OK; one file created
+  by the live rebuild lane mid-push (`engine/src/bin/scr_probe.rs`)
+  caught by verification and pushed. Final verify: **57/57 blobs,
+  git blob SHA-1 match on every file — MATCH.** (Count includes this
+  file once pushed; see the push receipt in the run report.)
+- Drive: 9 files uploaded, **9/9 verified by size + MD5**:
+  `binaries/gta2-rebuild` (919,528 B, the M1 release binary);
+  `notes/INV-2026-002-GTA2.md`, `notes/GTA2-LESSONS.md`;
+  `rfcs/gta2-rfcs-receipts-2026-12-05.zip` (418,387 B);
+  `asset-dumps/INV-2026-002-evidence-2026-12-05.zip` (1,343,104 B),
+  `ACQUISITION.md`, `installer.sha256`, `extracted-manifest.sha256`
+  (392 files), and `GTA2INSTALLER.ZIP` (361,544,078 B, MD5
+  4bf0b5f995d659090b681dd7b410499e — identical to the Internet
+  Archive item's published metadata, so the artifact is now held in
+  three places: this VM, Drive, and the Archive).
+- Route corrections recorded: `~/workspace/bin/github-api-push.py`
+  (file-PAT Contents push) is superseded by the vault-helper driver
+  above; the 2026-12-02 note that the vault route could not reach
+  GitHub from this sandbox is outdated — auth-check returned 200 and
+  full write access on a fresh repo is proven by this run. The old
+  diverged estate repos were not touched.
+
+— Muse

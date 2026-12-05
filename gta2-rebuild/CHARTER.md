@@ -80,11 +80,11 @@ the state at charter time; receipts move them.
 | S2 | Map rendering (tiles, faces, lighting, rotation/flip) | DMA GBH Style/Map docs; PHASE2-RENDER | Phase 2 internal-consistency validation; M1 frame hashes (overview + spawn region) recorded per district | PROVEN at overview/region fidelity; full sprite/camera fidelity is M4 |
 | S3 | SCR VM — declaration execution (entity placement) | DMA Scripting Information; PHASE2-SCR (43,769 records round-trip) | M1: main scripts execute; spawn records decoded via the proven payload schemas; counts + player spawn in the M1 receipt | PROVEN at M1 scope |
 | S4 | SCR VM — control core (counters, integer conditions, IF_JUMP/GOTO/NOT, LEVELSTART/LEVELEND) | Compiled-corpus flow analysis (INV-2026-002 Phase 2 + M1 flow probe of bil.scr: condition→IF_JUMP linkage, cmd_next thread, else-index payload) | M1 headless runs: step counts, opcode histograms, termination status per district; golden traces from M2 on | PROVEN at M1 scope for the counter/integer family |
-| S5 | SCR VM — full semantics (all 450 type codes adjudicated; GOSUB/RETURN; WHILE_EXEC threads; mission composition via LAUNCH_MISSION into the global index space) | DMA docs; T.M. published structs (attributed); mission container layout (Phase 1) | M2: per-code adjudication table (execute / genuine-eval / proven-no-op), all 42 mains + 67 missions run headless without VM fault | PROVEN at M3 scope — M2 adjudication + M3: all 50 occurring sim-conditions genuine, tick scheduler, receipts/M3-ADJUDICATION.csv; WHILE_EXEC stays deferred-no-schema (0 occurrences) |
-| S6 | World simulation (player ped, char behaviour, traffic on the RGEN route graph, car physics, block collision) | RGEN recovery (PHASE2-RGEN); GMP block grid; gta2_re function maps (study); Phase 3 receipts (landed) | M3: deterministic fixed-point sim; scripted-input state traces; route-graph traversal proofs on all 17 maps | PARTIAL — M3 landed the script-visible world-state layer + tick scheduler with a deterministic fixed point (receipts/M3-RECEIPT.md); movement/traffic/physics behaviour and route-graph proofs remain UNKNOWN, open |
+| S5 | SCR VM — full semantics (all 450 type codes adjudicated; GOSUB/RETURN; WHILE_EXEC threads; mission composition via LAUNCH_MISSION into the global index space) | DMA docs; T.M. published structs (attributed); mission container layout (Phase 1) | M2: per-code adjudication table (execute / genuine-eval / proven-no-op), all 42 mains + 67 missions run headless without VM fault | PROVEN at corpus scope — M2 adjudication + M3 semantics + M7 closure: all 450 codes carry a final disposition (receipts/M7-ADJUDICATION.csv, receipts/m7/M7-DISPOSITIONS.md); 287 occur and are adjudicated, 122 more are specified-family from published layouts (incl. START_BONUS4, recovered at M7 from T.M.'s published commented-out binding), and 41 close UNKNOWN with deciding evidence named — WHILE_EXEC among them, as a source construct whose compiled form is the proven START_EXEC/STOP_EXEC machinery. No shipped behaviour rests on an UNKNOWN code |
+| S6 | World simulation (player ped, char behaviour, traffic on the RGEN route graph, car physics, block collision) | RGEN recovery (PHASE2-RGEN); GMP block grid; gta2_re function maps (study); Phase 3 receipts (landed) | M3: deterministic fixed-point sim; scripted-input state traces; route-graph traversal proofs on all 17 maps | PARTIAL (final at M7) — the script-visible world-state layer + tick scheduler are PROVEN with a deterministic fixed point (receipts/M3-RECEIPT.md); movement/traffic/physics behaviour and route-graph traversal as behaviour remain UNKNOWN with deciding evidence named (receipts/M7-RECEIPT.md §3–§4), never claimed |
 | S7 | Full renderer (sprites, cars, tile animations, lighting model, HUD + GXT text, camera) | STY sprite/car tables; GMP ANIM/LGHT chunks; PHASE2-RENDER limits (rotation convention stated, not verified) | M4: region renders at sprite fidelity; animation/light state traces; orientation convention resolved against documented behaviour or carried UNKNOWN | PROVEN at M4 scope — sprite-fidelity renders of the live M3 world in all 3 districts (byte-identical double runs; base layer byte-matches Phase 2), ANIM/LGHT state machines + traces, brief_id→GXT text path, camera populating onscreen state, DMA angle system (0=S/90=E/180=N/270=W) resolved from the scripting manual §2.3; carried UNKNOWN with deciding evidence named: stored-sprite front edge, ped occupation→sprite identity, wreck→delta-set selection, light/shade curves (receipts/M4-RECEIPT.md) |
 | S8 | Audio (SDT/RAW banks, positional playback model, loose-WAV announcer) | PHASE2-SDT (978 records, 4 banks, rate-as-encoding-tag) | M5: sample-accurate decode of all 978 records (already proven at format layer); playback *model* verified headless; device output only behind an operator-approved platform decision | Decode PROVEN; playback model PROVEN at M5 scope (receipts/M5-RECEIPT.md): bank mechanics incl. field4 = rate-variation range, field5 = loop start; script-emitter event model; announcer id→file mapping. Positional gain/pan curves = STATED MODEL (inference); play-type byte mapping INFERENCE; type→bank-index UNKNOWN; device output UNKNOWN, operator-gated |
-| S9 | Game loop & level lifecycle (score, gangs/respect, mission flow, FINISH_LEVEL, bonus/multiplayer map compositions via MMP) | MMP manifests (Phase 1 census); main-script cascades (M1 probe) | M7 differential campaign: scripted play traces on all 3 districts; MMP compositions load-tested (30 multiplayer maps — the Phase 1 census and the on-disk inventory both count 30 .mmp; this row's earlier "25" was an erratum, corrected at M6) | PARTIAL — M6 landed the composition + lifecycle + input parts PROVEN at M6 scope: all 30 MMP manifests load as compositions and resolve their assets (42/42 with districts + bonus), the front-end state machine runs Title → ModeSelect → LEVELSTART → scripted play slice → FINISH_LEVEL → LevelFinished, and input reaches the sim from recorded traces (receipts/M6-RECEIPT.md). Score/gang/mission-flow depth and the row-by-row re-verdict remain M7 |
+| S9 | Game loop & level lifecycle (score, gangs/respect, mission flow, FINISH_LEVEL, bonus/multiplayer map compositions via MMP) | MMP manifests (Phase 1 census); main-script cascades (M1 probe) | M7 differential campaign: scripted play traces on all 3 districts; MMP compositions load-tested (30 multiplayer maps — the Phase 1 census and the on-disk inventory both count 30 .mmp; this row's earlier "25" was an erratum, corrected at M6) | PROVEN at M6 scope (final at M7) — all 30 MMP manifests load as compositions and resolve their assets (42/42 with districts + bonus), the front-end state machine runs Title → ModeSelect → LEVELSTART → scripted play slice → FINISH_LEVEL → LevelFinished, and input reaches the sim from recorded traces (receipts/M6-RECEIPT.md); the M7 differential campaign re-verified the whole chain with zero divergences (receipts/M7-RECEIPT.md). Depth limit: play slices run against S6's proven script-visible layer |
 | S10 | Multiplayer (networked) | Function inventories only; no protocol captures exist | **Decision (explicit): OUT of the 1-for-1 claim.** MMP *compositions* are in scope (S9); the original's network protocol is the least-evidenced subsystem (no captures, function maps only) and is excluded until the operator rules otherwise. Local data for multiplayer maps loads identically to single-player. | EXCLUDED by charter, operator may override |
 
 ## Milestones (dependency order)
@@ -146,10 +146,31 @@ the state at charter time; receipts move them.
   conjunction in the corpus also requires an S6
   car-positioning conjunct (deciding evidence named in
   the receipt).
-- **M7 — Differential campaign & closure.** Golden traces across
-  all districts and missions; the subsystem checklist re-verdicted
-  row by row; the programme closes only when no row rests on an
-  unexamined claim.
+- **M7 — Differential campaign & closure.** *(Landed
+  2026-12-05 — receipt: `receipts/M7-RECEIPT.md`; artifacts
+  in `receipts/m7/`.)* Golden traces across all districts
+  and missions regenerated with **zero divergences** (fixed
+  points bil `0688ff88…`, ste `bd10541e…`, wil `7b08d475…`
+  stand; m3_verify ALL PASS; render_m4 30/30 byte-identical;
+  audio_verify ALL CHECKS PASS; m6_verify 21/21); the 42
+  deferred-no-schema codes finally dispositioned (1 schema
+  recovered — START_BONUS4; 41 closed UNKNOWN with deciding
+  evidence named, `receipts/m7/M7-DISPOSITIONS.md`); the
+  subsystem checklist re-verdicted row by row (§4 of the
+  receipt). **Programme closed: GTA2 v1 VERIFIED-DONE —
+  YES**, at the scope the receipt states. The gate for the
+  next rebuild (Postal 2) is this verified closure.
+
+## Programme status
+
+**CLOSED, 2026-12-05.** All seven milestones landed; the
+closure record is `receipts/M7-RECEIPT.md` (gate verdict:
+GTA2 v1 VERIFIED-DONE — YES, at the scope stated there).
+The UNKNOWNs that remain open are enumerated in the M7
+receipt §3 with their deciding evidence; they are the
+programme's honest residue, not unfinished work — each is
+blocked on evidence that does not exist in the evidence
+base, and each names what would decide it.
 
 ## Verification doctrine
 

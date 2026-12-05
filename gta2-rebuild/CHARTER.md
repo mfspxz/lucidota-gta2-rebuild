@@ -82,7 +82,7 @@ the state at charter time; receipts move them.
 | S4 | SCR VM — control core (counters, integer conditions, IF_JUMP/GOTO/NOT, LEVELSTART/LEVELEND) | Compiled-corpus flow analysis (INV-2026-002 Phase 2 + M1 flow probe of bil.scr: condition→IF_JUMP linkage, cmd_next thread, else-index payload) | M1 headless runs: step counts, opcode histograms, termination status per district; golden traces from M2 on | PROVEN at M1 scope for the counter/integer family |
 | S5 | SCR VM — full semantics (all 450 type codes adjudicated; GOSUB/RETURN; WHILE_EXEC threads; mission composition via LAUNCH_MISSION into the global index space) | DMA docs; T.M. published structs (attributed); mission container layout (Phase 1) | M2: per-code adjudication table (execute / genuine-eval / proven-no-op), all 42 mains + 67 missions run headless without VM fault | PROVEN at M3 scope — M2 adjudication + M3: all 50 occurring sim-conditions genuine, tick scheduler, receipts/M3-ADJUDICATION.csv; WHILE_EXEC stays deferred-no-schema (0 occurrences) |
 | S6 | World simulation (player ped, char behaviour, traffic on the RGEN route graph, car physics, block collision) | RGEN recovery (PHASE2-RGEN); GMP block grid; gta2_re function maps (study); Phase 3 receipts (landed) | M3: deterministic fixed-point sim; scripted-input state traces; route-graph traversal proofs on all 17 maps | PARTIAL — M3 landed the script-visible world-state layer + tick scheduler with a deterministic fixed point (receipts/M3-RECEIPT.md); movement/traffic/physics behaviour and route-graph proofs remain UNKNOWN, open |
-| S7 | Full renderer (sprites, cars, tile animations, lighting model, HUD + GXT text, camera) | STY sprite/car tables; GMP ANIM/LGHT chunks; PHASE2-RENDER limits (rotation convention stated, not verified) | M4: region renders at sprite fidelity; animation/light state traces; orientation convention resolved against documented behaviour or carried UNKNOWN | UNKNOWN — M4 |
+| S7 | Full renderer (sprites, cars, tile animations, lighting model, HUD + GXT text, camera) | STY sprite/car tables; GMP ANIM/LGHT chunks; PHASE2-RENDER limits (rotation convention stated, not verified) | M4: region renders at sprite fidelity; animation/light state traces; orientation convention resolved against documented behaviour or carried UNKNOWN | PROVEN at M4 scope — sprite-fidelity renders of the live M3 world in all 3 districts (byte-identical double runs; base layer byte-matches Phase 2), ANIM/LGHT state machines + traces, brief_id→GXT text path, camera populating onscreen state, DMA angle system (0=S/90=E/180=N/270=W) resolved from the scripting manual §2.3; carried UNKNOWN with deciding evidence named: stored-sprite front edge, ped occupation→sprite identity, wreck→delta-set selection, light/shade curves (receipts/M4-RECEIPT.md) |
 | S8 | Audio (SDT/RAW banks, positional playback model, loose-WAV announcer) | PHASE2-SDT (978 records, 4 banks, rate-as-encoding-tag) | M5: sample-accurate decode of all 978 records (already proven at format layer); playback *model* verified headless; device output only behind an operator-approved platform decision | Decode PROVEN; playback UNKNOWN — M5 |
 | S9 | Game loop & level lifecycle (score, gangs/respect, mission flow, FINISH_LEVEL, bonus/multiplayer map compositions via MMP) | MMP manifests (Phase 1 census); main-script cascades (M1 probe) | M7 differential campaign: scripted play traces on all 3 districts; MMP compositions load-tested (25 multiplayer maps) | UNKNOWN — M7 |
 | S10 | Multiplayer (networked) | Function inventories only; no protocol captures exist | **Decision (explicit): OUT of the 1-for-1 claim.** MMP *compositions* are in scope (S9); the original's network protocol is the least-evidenced subsystem (no captures, function maps only) and is excluded until the operator rules otherwise. Local data for multiplayer maps loads identically to single-player. | EXCLUDED by charter, operator may override |
@@ -113,8 +113,19 @@ the state at charter time; receipts move them.
   pass model (respect drift explained, fixed point on the full
   canonical state). Movement/physics/traffic behaviour proper
   remains open under S6 and is not claimed.
-- **M4 — Renderer completeness.** Sprites, animation, lighting,
-  HUD/text, camera.
+- **M4 — Renderer completeness.** *(Landed 2026-12-05 —
+  receipt: `receipts/M4-RECEIPT.md`; artifacts in
+  `receipts/m4/`.)* Sprites, animation, lighting, HUD/text,
+  camera: the Phase 2 tile layer extended to sprite fidelity
+  over the M3 live world (byte-identical double runs; base
+  layer byte-matches Phase 2 with all M4 layers off), ANIM
+  and LGHT state machines with per-district traces, the
+  brief_id→GXT text path, and the camera that populates the
+  onscreen state POINT_ONSCREEN / IS_ITEM_ONSCREEN read.
+  The DMA angle system is resolved from the scripting manual;
+  the stored-sprite front edge, ped occupation→sprite
+  identity, wreck→delta selection and the light/shade curves
+  are carried UNKNOWN with their deciding evidence named.
 - **M5 — Audio.** Bank playback model; announcer WAVs; device
   backend only on an operator decision.
 - **M6 — Input & front-end.** Keyboard/gamepad input mapping,

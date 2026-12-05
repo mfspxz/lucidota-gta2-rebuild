@@ -155,3 +155,13 @@ OK   200 gta2-rebuild/receipts/m6/traces/walk-locate.log
 OK   200 gta2-rebuild/receipts/m6/traces/walk-locate.trace
 FAIL None gta2-rebuild/receipts/m7/M7-DISPOSITIONS.md
 OK   201 gta2-rebuild/receipts/m7/audio_verify-output.txt
+OK   201 gta2-rebuild/receipts/m7/github-push.log
+OK   201 gta2-rebuild/receipts/m7/m6_verify-output.txt
+
+153/159 pushed; manifest -> /tmp/gta2-push-manifest.json
+FAILED: ('gta2-rebuild/engine/src/render2.rs', None, b'Remote end closed connection without response')
+FAILED: ('gta2-rebuild/engine/src/bin/scr_probe.rs', None, b'Remote end closed connection without response')
+FAILED: ('gta2-rebuild/receipts/run/ste.json', None, b'Remote end closed connection without response')
+FAILED: ('gta2-rebuild/receipts/run/wil-overview.png', None, b'Remote end closed connection without response')
+FAILED: ('gta2-rebuild/receipts/m6/m6_verify-output.txt', None, b'Remote end closed connection without response')
+FAILED: ('gta2-rebuild/receipts/m7/M7-DISPOSITIONS.md', None, b'Remote end closed connection without response')

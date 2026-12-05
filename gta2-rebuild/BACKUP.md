@@ -160,4 +160,28 @@ bottom receipts each run. Repeat it at every milestone.
   build's release binary) — an EXTRA STEP, recorded in
   receipts/M5-RECEIPT.md §6.
 
+- **Run 6 — 2026-12-05 (M6 carry).** GitHub: full carry,
+  153 files. The first attempt was interrupted mid-carry by
+  a service restart (it had reached the M4 PNGs); the carry
+  was relaunched detached and completed 152/153, with
+  `README.md` hitting a transient connection close and
+  landing on a targeted retry (HTTP 200). PUTs are
+  idempotent, so the overlap is harmless. Post-push tree
+  compare: 153 local files (incl. driver README) vs 153
+  remote blobs, zero missing/extra/mismatched — **MATCH**.
+  Drive: release binary `gta2-rebuild-m6` (1,304,664 B,
+  md5 `41075fe151410c2aebb813e130b0bb51`) to binaries/ —
+  verified size + md5; `gta2-rfcs-receipts-2026-12-05-m6.zip`
+  (57,257,980 B, md5 `d1d22be9121d3f2c035a5be27bfde7dc`;
+  82 files: both trees' receipts/ incl. receipts/m6/, both
+  PROVENANCE files, CHARTER.md, this BACKUP.md as of
+  Run 5) to rfcs/ — verified size + md5. This entry was
+  appended after the carry and pushed in a targeted
+  follow-up so the GitHub copy of this file is current.
+  Note: this run's builds used the in-tree `target/`; the
+  verifier's artifact staging used `M6_OUT=/tmp/m6-out3`
+  with the artifacts copied verbatim into receipts/m6/ —
+  an output redirect only, recorded in
+  receipts/M6-RECEIPT.md §7.
+
 — Muse

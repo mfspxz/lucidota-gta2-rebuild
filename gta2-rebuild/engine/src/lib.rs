@@ -3,8 +3,11 @@
 //! loading, headless rendering through the format layer's Phase 2
 //! renderer, and the SCR VM host executing district main scripts.
 
+pub mod anim;
 pub mod district;
+pub mod render2;
 pub mod render_headless;
 pub mod sha256;
+pub mod sprites;
 pub mod vm;
 pub mod world;

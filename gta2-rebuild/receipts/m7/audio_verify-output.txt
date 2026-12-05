@@ -1,0 +1,40 @@
+[PASS] V1 vocal decode — 97/97 files decoded, 4584556 frames total
+[PASS] V2 fact-chunk frame counts — 97/97 files with a fact chunk match it exactly
+[PASS] V3 announcer table files exist — 30 documented ids; missing files: []
+[PASS] A0 bank shape — bil bank entries: 320
+[PASS] A1a loop record fields — idx20 rate=15000 loop_start=2784 len=7315
+[PASS] A1b loop wrap sample-exact — idx20 solo render equals the independent phase/loop simulation at every frame (wrap at loop_start 2784)
+[PASS] A2 variation rate + exact end — idx41 rate=22050 variation=2000 displacement=-836 eff_rate=21214 end_frame=Some(6318) expected=6318
+[PASS] A3 mix == clamped sum of solos (±1 LSB rounding) — voices idx20 (loop, gain 1), idx0 (+8 blocks), idx3 (−8 blocks); max |diff| 1
+[PASS] B1 main DECSET registration exact — 78 DECSET records in bil main; world holds 78 sound objects, every DECSET def present and exact
+[PASS] B2 kh1 CREATE_SOUND defs exact — slots 1201–1203 carry type 5, play_type 0 at (104,196,6),(101,202,6),(107,202,6)
+[PASS] B2b kh1 creations logged — the audio trace carries the three creation events (at the run's tick 0 — kh1 runs first in this scenario; in the corpus census, after earlier missions advance the clock, the same creations log at t600)
+[PASS] B3 kh1 buffer render — peak 32768; bank[5] rate=22050 variation=0 predicted eff_rates [22050, 22050, 22050] (type==index hypothesis)
+[PASS] B4 kh2 CREATE_SOUND census — kh2 carries exactly four CREATE_SOUND records binding slots 1192–1195 to type 33, play_type 0
+[PASS] C1 corpus audio census — at-rest corpus runs: 147 emitter creations, 0 deletions, 0 announcer vocal events
+[PASS] D1 trace determinism — two fresh bil+kh1 runs produce identical audio traces
+[PASS] D2 buffer determinism — kh1 buffer sha256 dcf2f93c2a3d1e0fcc70bcc42a926d921c5d92c0357f4ca978ad4192c166b7d5
+[PASS] D3 mechanics determinism — mechanics buffer sha256 2ad706b8cdec2c836011cb1fdb291dcde319112b7492e9c44479868f93550bbb
+
+M5 audio_verify — ALL CHECKS PASS
+[PASS] V1 vocal decode — 97/97 files decoded, 4584556 frames total
+[PASS] V2 fact-chunk frame counts — 97/97 files with a fact chunk match it exactly
+[PASS] V3 announcer table files exist — 30 documented ids; missing files: []
+[PASS] A0 bank shape — bil bank entries: 320
+[PASS] A1a loop record fields — idx20 rate=15000 loop_start=2784 len=7315
+[PASS] A1b loop wrap sample-exact — idx20 solo render equals the independent phase/loop simulation at every frame (wrap at loop_start 2784)
+[PASS] A2 variation rate + exact end — idx41 rate=22050 variation=2000 displacement=-836 eff_rate=21214 end_frame=Some(6318) expected=6318
+[PASS] A3 mix == clamped sum of solos (±1 LSB rounding) — voices idx20 (loop, gain 1), idx0 (+8 blocks), idx3 (−8 blocks); max |diff| 1
+[PASS] B1 main DECSET registration exact — 78 DECSET records in bil main; world holds 78 sound objects, every DECSET def present and exact
+[PASS] B2 kh1 CREATE_SOUND defs exact — slots 1201–1203 carry type 5, play_type 0 at (104,196,6),(101,202,6),(107,202,6)
+[PASS] B2b kh1 creations logged — the audio trace carries the three creation events (at the run's tick 0 — kh1 runs first in this scenario; in the corpus census, after earlier missions advance the clock, the same creations log at t600)
+[PASS] B3 kh1 buffer render — peak 32768; bank[5] rate=22050 variation=0 predicted eff_rates [22050, 22050, 22050] (type==index hypothesis)
+[PASS] B4 kh2 CREATE_SOUND census — kh2 carries exactly four CREATE_SOUND records binding slots 1192–1195 to type 33, play_type 0
+[PASS] C1 corpus audio census — at-rest corpus runs: 147 emitter creations, 0 deletions, 0 announcer vocal events
+[PASS] D1 trace determinism — two fresh bil+kh1 runs produce identical audio traces
+[PASS] D2 buffer determinism — kh1 buffer sha256 dcf2f93c2a3d1e0fcc70bcc42a926d921c5d92c0357f4ca978ad4192c166b7d5
+[PASS] D3 mechanics determinism — mechanics buffer sha256 2ad706b8cdec2c836011cb1fdb291dcde319112b7492e9c44479868f93550bbb
+
+kh1 buffer sha256: dcf2f93c2a3d1e0fcc70bcc42a926d921c5d92c0357f4ca978ad4192c166b7d5
+mechanics buffer sha256: 2ad706b8cdec2c836011cb1fdb291dcde319112b7492e9c44479868f93550bbb
+

@@ -4,6 +4,7 @@
 //! renderer, and the SCR VM host executing district main scripts.
 
 pub mod anim;
+pub mod audio;
 pub mod district;
 pub mod render2;
 pub mod render_headless;

@@ -340,10 +340,15 @@ pub struct World {
     pub crane_holding: BTreeMap<u16, bool>,
     /// Group leaders by group number (MAKE_NEW_LEADER_OF_GROUP).
     pub group_leaders: BTreeMap<i32, u16>,
-    /// Items currently on screen. The camera is M4's; at M3 this
-    /// set is owned but unpopulated (IS_ITEM_ONSCREEN reads it
-    /// genuinely and finds it empty).
+    /// Items currently on screen, populated by the M4 camera
+    /// (`set_camera` below). At M3 no component populated it, so
+    /// IS_ITEM_ONSCREEN read it genuinely and found it empty.
     pub onscreen_items: BTreeSet<u16>,
+    /// Camera rectangle in SCR_f raw units, half-open
+    /// [x0, x1) x [y0, y1), set by the M4 renderer. Renderer state,
+    /// not simulation state: like `tick`, it is not part of
+    /// `canonical()`.
+    pub camera: Option<(i32, i32, i32, i32)>,
     /// Simulation tick: the scheduler's clock. DELAY timers are
     /// measured in ticks. Not part of `canonical()` — the fixed
     /// point is a property of the state, not of the clock.
@@ -381,6 +386,30 @@ impl World {
 
     pub fn player_spawn(&self) -> Option<&Spawn> {
         self.spawns.iter().find(|s| s.kind == "PLAYER_PED")
+    }
+
+    /// Set the camera rectangle (SCR_f raw units, half-open) and
+    /// repopulate `onscreen_items` with the entities whose
+    /// position falls inside it. This is the population M3 left
+    /// to M4: IS_ITEM_ONSCREEN / IS_CHAR_FIRE_ONSCREEN read the
+    /// set genuinely, POINT_ONSCREEN reads the rectangle.
+    pub fn set_camera(&mut self, x0: i32, y0: i32, x1: i32, y1: i32) {
+        self.camera = Some((x0, y0, x1, y1));
+        self.onscreen_items = self
+            .entities
+            .iter()
+            .filter(|(_, e)| e.x >= x0 && e.x < x1 && e.y >= y0 && e.y < y1)
+            .map(|(slot, _)| *slot)
+            .collect();
+    }
+
+    /// Is the SCR_f point (x, y) inside the camera rectangle?
+    /// No camera -> nothing is on screen.
+    pub fn point_onscreen(&self, x: i32, y: i32) -> bool {
+        match self.camera {
+            Some((x0, y0, x1, y1)) => x >= x0 && x < x1 && y >= y0 && y < y1,
+            None => false,
+        }
     }
 
     /// Place an entity. Spawn identity is the placing command's

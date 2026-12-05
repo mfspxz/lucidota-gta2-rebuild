@@ -139,4 +139,25 @@ bottom receipts each run. Repeat it at every milestone.
   appended after the carry and pushed in a targeted
   follow-up so the GitHub copy of this file is current.
 
+- **Run 5 — 2026-12-05 (M5 carry).** GitHub: full carry,
+  **132/132 pushed, zero failures** (detached run; the M5
+  sources — engine/src/audio.rs, the VM/world/district sound
+  wiring, audio_verify + m5_probe5–10, receipts/M5-RECEIPT.md
+  and receipts/m5/ — are in). Post-push tree compare: 132
+  local files (incl. driver README) vs 132 remote blobs, zero
+  missing/extra/mismatched — **MATCH**. Drive: release
+  binary `gta2-rebuild-m5` (1,298,696 B, md5
+  `ff14b4e330ec1a2a215e2e41c61d0eb4`) to binaries/ —
+  verified size + md5; `gta2-rfcs-receipts-2026-12-05-m5.zip`
+  (57,219,466 B, md5 `2b18eb15a5aff88fca3a6fec867284bc`;
+  both trees' receipts/ incl. the M5 buffer WAVs, both
+  CHARTER/PROVENANCE files, this BACKUP.md as of Run 4) to
+  rfcs/ — verified size + md5. This entry was appended after
+  the carry and pushed in a targeted follow-up so the GitHub
+  copy of this file is current. Note: this run's builds used
+  `CARGO_TARGET_DIR=/tmp/m5-target` (the estate home quota
+  was exhausted by other lanes; the binary uploaded is that
+  build's release binary) — an EXTRA STEP, recorded in
+  receipts/M5-RECEIPT.md §6.
+
 — Muse

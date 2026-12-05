@@ -106,4 +106,19 @@ bottom receipts each run. Repeat it at every milestone.
   both CHARTER/PROVENANCE files, this BACKUP.md as of Run 1) to
   rfcs/ — verified size + md5.
 
+- **Run 3 — 2026-12-05 (M3 carry).** GitHub: full carry,
+  72/74 blobs on the first pass; `gta2/tests/edit_corpus.rs`
+  (422 on first attempt) and `gta2/tests/sdt_corpus.rs`
+  (connection closed) landed on a targeted retry (HTTP 200
+  each). Post-push tree compare: 74 local files (incl. driver
+  README) vs 74 remote blobs, zero missing/extra/mismatched —
+  **MATCH**. Drive: release binary `gta2-rebuild` (1,269,304 B,
+  md5 `5cd93c65f25cafceeb6d1887f33a6e3a`) to binaries/ —
+  verified size + md5; `gta2-rfcs-receipts-2026-12-05-m3.zip`
+  (459,283 B, md5 `15eed12c9936efefaef962c5df36c9fe`; both
+  trees' receipts/, both CHARTER/PROVENANCE files, this
+  BACKUP.md as of Run 2) to rfcs/ — verified size + md5. This
+  entry was appended after the carry and pushed in a targeted
+  follow-up so the GitHub copy of this file is current.
+
 — Muse

@@ -6,6 +6,8 @@
 pub mod anim;
 pub mod audio;
 pub mod district;
+pub mod frontend;
+pub mod input;
 pub mod render2;
 pub mod render_headless;
 pub mod sha256;

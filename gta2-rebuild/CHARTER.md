@@ -80,8 +80,8 @@ the state at charter time; receipts move them.
 | S2 | Map rendering (tiles, faces, lighting, rotation/flip) | DMA GBH Style/Map docs; PHASE2-RENDER | Phase 2 internal-consistency validation; M1 frame hashes (overview + spawn region) recorded per district | PROVEN at overview/region fidelity; full sprite/camera fidelity is M4 |
 | S3 | SCR VM — declaration execution (entity placement) | DMA Scripting Information; PHASE2-SCR (43,769 records round-trip) | M1: main scripts execute; spawn records decoded via the proven payload schemas; counts + player spawn in the M1 receipt | PROVEN at M1 scope |
 | S4 | SCR VM — control core (counters, integer conditions, IF_JUMP/GOTO/NOT, LEVELSTART/LEVELEND) | Compiled-corpus flow analysis (INV-2026-002 Phase 2 + M1 flow probe of bil.scr: condition→IF_JUMP linkage, cmd_next thread, else-index payload) | M1 headless runs: step counts, opcode histograms, termination status per district; golden traces from M2 on | PROVEN at M1 scope for the counter/integer family |
-| S5 | SCR VM — full semantics (all 450 type codes adjudicated; GOSUB/RETURN; WHILE_EXEC threads; mission composition via LAUNCH_MISSION into the global index space) | DMA docs; T.M. published structs (attributed); mission container layout (Phase 1) | M2: per-code adjudication table (execute / genuine-eval / proven-no-op), all 42 mains + 67 missions run headless without VM fault | UNKNOWN — M2 |
-| S6 | World simulation (player ped, char behaviour, traffic on the RGEN route graph, car physics, block collision) | RGEN recovery (PHASE2-RGEN); GMP block grid; gta2_re function maps (study) — **Phase 3 receipts not yet landed; this row's engine-side evidence is the open dependency** | M3: deterministic fixed-point sim; scripted-input state traces; route-graph traversal proofs on all 17 maps | UNKNOWN — M3, evidence dependency on Phase 3 |
+| S5 | SCR VM — full semantics (all 450 type codes adjudicated; GOSUB/RETURN; WHILE_EXEC threads; mission composition via LAUNCH_MISSION into the global index space) | DMA docs; T.M. published structs (attributed); mission container layout (Phase 1) | M2: per-code adjudication table (execute / genuine-eval / proven-no-op), all 42 mains + 67 missions run headless without VM fault | PROVEN at M3 scope — M2 adjudication + M3: all 50 occurring sim-conditions genuine, tick scheduler, receipts/M3-ADJUDICATION.csv; WHILE_EXEC stays deferred-no-schema (0 occurrences) |
+| S6 | World simulation (player ped, char behaviour, traffic on the RGEN route graph, car physics, block collision) | RGEN recovery (PHASE2-RGEN); GMP block grid; gta2_re function maps (study); Phase 3 receipts (landed) | M3: deterministic fixed-point sim; scripted-input state traces; route-graph traversal proofs on all 17 maps | PARTIAL — M3 landed the script-visible world-state layer + tick scheduler with a deterministic fixed point (receipts/M3-RECEIPT.md); movement/traffic/physics behaviour and route-graph proofs remain UNKNOWN, open |
 | S7 | Full renderer (sprites, cars, tile animations, lighting model, HUD + GXT text, camera) | STY sprite/car tables; GMP ANIM/LGHT chunks; PHASE2-RENDER limits (rotation convention stated, not verified) | M4: region renders at sprite fidelity; animation/light state traces; orientation convention resolved against documented behaviour or carried UNKNOWN | UNKNOWN — M4 |
 | S8 | Audio (SDT/RAW banks, positional playback model, loose-WAV announcer) | PHASE2-SDT (978 records, 4 banks, rate-as-encoding-tag) | M5: sample-accurate decode of all 978 records (already proven at format layer); playback *model* verified headless; device output only behind an operator-approved platform decision | Decode PROVEN; playback UNKNOWN — M5 |
 | S9 | Game loop & level lifecycle (score, gangs/respect, mission flow, FINISH_LEVEL, bonus/multiplayer map compositions via MMP) | MMP manifests (Phase 1 census); main-script cascades (M1 probe) | M7 differential campaign: scripted play traces on all 3 districts; MMP compositions load-tested (25 multiplayer maps) | UNKNOWN — M7 |
@@ -100,11 +100,19 @@ the state at charter time; receipts move them.
 - **M2 — VM completeness.** Every type code adjudicated; script
   threads; mission composition. Exit: the full 109-script corpus
   executes headless; adjudication table published as a receipt.
-- **M3 — World simulation.** Player + peds + traffic + cars on
-  the decoded formats, fixed-point, deterministic traces.
-  Depends on Phase 3's function-map receipts for engine-side
-  behaviour evidence; where Phase 3 is silent, behaviour is
-  specified from DMA docs + corpus and marked accordingly.
+- **M3 — World simulation (script-visible layer).** *(Landed
+  2026-12-05 — receipt: `receipts/M3-RECEIPT.md`.)* Player +
+  peds + traffic + cars on the decoded formats, fixed-point,
+  deterministic traces. Depends on Phase 3's function-map
+  receipts for engine-side behaviour evidence; where Phase 3 is
+  silent, behaviour is specified from DMA docs + corpus and
+  marked accordingly. **M3 as landed delivers the script-visible
+  layer of S6**: the world state the 50 sim-condition codes read
+  (entities, zones, event records), DELAY/DELAY_HERE tick-exact
+  timing, and the cooperative tick scheduler that replaces M2's
+  pass model (respect drift explained, fixed point on the full
+  canonical state). Movement/physics/traffic behaviour proper
+  remains open under S6 and is not claimed.
 - **M4 — Renderer completeness.** Sprites, animation, lighting,
   HUD/text, camera.
 - **M5 — Audio.** Bank playback model; announcer WAVs; device

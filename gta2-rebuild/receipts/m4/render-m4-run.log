@@ -1,0 +1,83 @@
+e.gxt keys=2595
+
+===== bil =====
+palette_bases=[0, 992, 3081, 3118, 3171, 3177, 3178, 3193] sprite_bases=[0, 77, 551, 1103, 1193, 1366]
+delta sprite=0 set0 changed_px=480 (of 3968)
+delta sprite=1 set0 changed_px=246 (of 2816)
+delta sprite=2 set0 changed_px=414 (of 3968)
+delta sprite=3 set0 changed_px=286 (of 4900)
+delta sprite=4 set0 changed_px=702 (of 6240)
+world entities=20 tick=0 state_sha256=0688ff8830edfaa7
+arrow-flow: on_single_arrow_blocks=10 within_15deg=0 front_up_matches=0 front_down_matches=0
+spawn region 8x8 at (40,98); downtown 24x18 at (22,88) score=122 filled=432 tall=107 anim_cells=0 lights=10 entities=7
+entity region 24x18 at (22,86) entities=7
+basecheck spawn window: m4=036a17a03fc90c35 format=036a17a03fc90c35 MATCH
+spawn render census={"chars_drawn": 1, "lights_applied": 6} rgb=21a25936372147df png=e0250aee8b20983b
+downtown second tick: 20
+downtown t0 census={"cars_drawn": 5, "chars_drawn": 1, "lights_applied": 17, "objects_drawn": 1} rgb=e49473023db0af8e png=76bc62e540bbcf71
+downtown t20 census={"cars_drawn": 5, "chars_drawn": 1, "lights_applied": 14, "objects_drawn": 1} rgb=7f4609b4a064f9e6 png=8587521214984c28
+entity region t0 census={"cars_drawn": 5, "chars_drawn": 1, "lights_applied": 16, "objects_drawn": 1} rgb=567b3fd979c7ef36 png=6fed65d05267c261
+car region (slot 53 model 54) at (0,21) census={"anim_cells": 27, "cars_drawn": 1, "lights_applied": 17} rgb=8fa11bb7ae32417e png=927d9b1621ce6314
+car region t240 census={"anim_cells": 27, "cars_drawn": 1, "lights_applied": 17} rgb=e71354b921e635a6 png=0cad6edf32847156
+camera at (32,93) onscreen_items={1}
+hud: score=0 mult=1 respect=[("krisgang", 1), ("zaibgang", 1), ("russgang", 1), ("islagang", -5)] zone=Some("Tedium") brief=Some("So you made it to the Industrial District... Try not to get on the wrong side of the Russian Mafia, converted by the Krishna or absorbed by the Zaibatsu. Stay lucky!")
+camera render census={"chars_drawn": 1, "lights_applied": 17} rgb=c1a5df06e55da4fb png=f75894d3bc5a5c29
+anim trace: 16 anims, sha256=4ac88ddf163d4de7
+light trace: steady=1606 animated=40 sha256=cb02ec0c8fef5b5b
+
+===== ste =====
+palette_bases=[0, 992, 3081, 3118, 3171, 3177, 3178, 3193] sprite_bases=[0, 77, 551, 1103, 1193, 1366]
+delta sprite=0 set0 changed_px=480 (of 3968)
+delta sprite=1 set0 changed_px=246 (of 2816)
+delta sprite=2 set0 changed_px=414 (of 3968)
+delta sprite=3 set0 changed_px=286 (of 4900)
+delta sprite=4 set0 changed_px=702 (of 6240)
+world entities=18 tick=0 state_sha256=bd10541ed30a6bcb
+arrow-flow: on_single_arrow_blocks=0 within_15deg=0 front_up_matches=0 front_down_matches=0
+spawn region 8x8 at (109,120); downtown 24x18 at (98,110) score=98 filled=432 tall=170 anim_cells=0 lights=18 entities=5
+entity region 24x18 at (98,110) entities=5
+basecheck spawn window: m4=a1e84a84f745a1c0 format=a1e84a84f745a1c0 MATCH
+spawn render census={"chars_drawn": 1, "lights_applied": 11} rgb=cbd3900b08f8fce3 png=952fecec4e9f2874
+downtown second tick: 240
+downtown t0 census={"chars_drawn": 4, "lights_applied": 24, "objects_drawn": 1} rgb=acece8d5a9abaa54 png=74f95fdd8f2aa195
+downtown t240 census={"chars_drawn": 4, "lights_applied": 24, "objects_drawn": 1} rgb=acece8d5a9abaa54 png=74f95fdd8f2aa195
+entity region t0 census={"chars_drawn": 4, "lights_applied": 24, "objects_drawn": 1} rgb=acece8d5a9abaa54 png=74f95fdd8f2aa195
+car region (slot 0 model 234) at (13,92) census={"cars_drawn_codeobj_fallback": 1, "lights_applied": 29} rgb=90777649144b5fb3 png=a4db54012e332101
+car region t240 census={"cars_drawn_codeobj_fallback": 1, "lights_applied": 29} rgb=90777649144b5fb3 png=a4db54012e332101
+mobj region at (50,145) census={"lights_applied": 23, "mobj_drawn": 10} rgb=49248c5ca8983333 png=ce1a7c73ab25ad14
+camera at (101,115) onscreen_items={1, 457, 458, 459, 20278}
+hud: score=0 mult=1 respect=[("redngang", 1), ("sciegang", 1), ("zaibgang", 1), ("poligang", -5)] zone=Some("Morton") brief=Some("Welcome to the Residential District, home to the roughneck Redneck gang, the smart-ass SRS Scientists and, of course, the cunning Zaibatsu Corporation. Good luck!")
+camera render census={"chars_drawn": 4, "lights_applied": 23, "objects_drawn": 1} rgb=d48fa311aa60e6f8 png=56ac0089f71b0609
+anim trace: 14 anims, sha256=9d6fce6703026f01
+light trace: steady=1729 animated=14 sha256=cbe415f245a32bbb
+
+===== wil =====
+palette_bases=[0, 992, 3081, 3118, 3171, 3177, 3178, 3193] sprite_bases=[0, 77, 551, 1103, 1193, 1366]
+delta sprite=0 set0 changed_px=480 (of 3968)
+delta sprite=1 set0 changed_px=246 (of 2816)
+delta sprite=2 set0 changed_px=414 (of 3968)
+delta sprite=3 set0 changed_px=286 (of 4900)
+delta sprite=4 set0 changed_px=702 (of 6240)
+world entities=12 tick=0 state_sha256=7b08d475c28c3dd0
+arrow-flow: on_single_arrow_blocks=0 within_15deg=0 front_up_matches=0 front_down_matches=0
+spawn region 8x8 at (155,135); downtown 24x18 at (118,126) score=45 filled=432 tall=210 anim_cells=0 lights=29 entities=1
+entity region 24x18 at (196,16) entities=2
+basecheck spawn window: m4=4dff2de720fec06d format=4dff2de720fec06d MATCH
+spawn render census={"chars_drawn": 1, "lights_applied": 9} rgb=f2ec4fcc7b5f7ccf png=777150b50a73a838
+downtown second tick: 240
+downtown t0 census={"lights_applied": 39, "objects_drawn": 1} rgb=3ac8ddaf97b762d3 png=4f50f5e9c8c4b4b9
+downtown t240 census={"lights_applied": 39, "objects_drawn": 1} rgb=3ac8ddaf97b762d3 png=4f50f5e9c8c4b4b9
+entity region t0 census={"anim_cells": 22, "lights_applied": 16, "objects_drawn": 2} rgb=b838081411e6eb91 png=5df50658d4cb1957
+car region (slot 544 model 65) at (210,0) census={"anim_cells": 118, "cars_drawn": 1, "lights_applied": 16} rgb=67866d3df2e93305 png=d7ff01404d63aefb
+car region t240 census={"anim_cells": 118, "cars_drawn": 1, "lights_applied": 16} rgb=8c45878017759de9 png=da94a6e9206ea5c8
+camera at (147,130) onscreen_items={1}
+hud: score=0 mult=1 respect=[("yakuzagang", 1), ("zaibatsugang", 1), ("looniegang", 1)] zone=Some("Avalon") brief=None
+camera render census={"chars_drawn": 1, "lights_applied": 25} rgb=2b8f0fc94336cfb7 png=fa2d2e01a8271624
+anim trace: 11 anims, sha256=275ad801b29e9d01
+light trace: steady=1982 animated=0 sha256=e1476a25d0cc1119
+kh2 no-camera report0: steps=942 ticks=0 end=missionstart quiescent=false waiting=[] onscreen_items=0
+kh2 no-camera report1: steps=200000 ticks=0 end=step_cap quiescent=false waiting=[1299] onscreen_items=0
+kh2 camera-on-points report0: steps=942 ticks=0 end=missionstart quiescent=false waiting=[] onscreen_items=0
+kh2 camera-on-points report1: steps=200000 ticks=0 end=step_cap quiescent=false waiting=[1299] onscreen_items=0
+
+wrote 22 summary rows

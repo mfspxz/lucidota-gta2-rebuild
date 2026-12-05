@@ -28,6 +28,9 @@ pub struct District {
     pub audio_samples: Option<usize>,
     /// RAW blob length paired with the bank.
     pub audio_raw_bytes: Option<usize>,
+    /// The decoded audio bank (M5): SDT records + PCM decoded
+    /// from the paired RAW, when both loaded and parsed.
+    pub audio: Option<crate::audio::Bank>,
     /// Key count of the shared GXT text table, if one loaded.
     pub gxt_keys: Option<usize>,
 }
@@ -98,19 +101,29 @@ pub fn load(root: &Path, district: &str) -> Result<District, String> {
     };
 
     // Audio bank (optional in the report, loaded when present).
-    let (mut audio_samples, mut audio_raw_bytes) = (None, None);
+    let (mut audio_samples, mut audio_raw_bytes, mut audio) = (None, None, None);
     if let Some(audio_dir) = find_dir(&data_dir, "audio") {
+        let mut sdt_bytes = None;
         if let Some(sdt_path) = find_file(&audio_dir, &format!("{district}.sdt")) {
             if let Ok(bytes) = std::fs::read(&sdt_path) {
                 if let Ok(bank) = gta2::sdt::parse_sdt(&bytes) {
                     audio_samples = Some(bank.samples.len());
                 }
+                sdt_bytes = Some(bytes);
             }
         }
+        let mut raw_bytes = None;
         if let Some(raw_path) = find_file(&audio_dir, &format!("{district}.raw")) {
             if let Ok(bytes) = std::fs::read(&raw_path) {
                 audio_raw_bytes = Some(bytes.len());
+                raw_bytes = Some(bytes);
             }
+        }
+        // M5: the decoded bank for the playback model. A bank
+        // that fails to decode leaves the M1-era counts standing
+        // and the model without a bank — never a load failure.
+        if let (Some(sdt), Some(raw)) = (sdt_bytes, raw_bytes) {
+            audio = crate::audio::Bank::from_bytes(&sdt, raw).ok();
         }
     }
 
@@ -146,6 +159,7 @@ pub fn load(root: &Path, district: &str) -> Result<District, String> {
         scr_bytes,
         audio_samples,
         audio_raw_bytes,
+        audio,
         gxt_keys,
     })
 }

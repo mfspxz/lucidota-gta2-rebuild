@@ -1,0 +1,16 @@
+[package]
+name = "gta2-recreation"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Clean-room recreation of GTA2's data formats (STY/GMP/SCR/GXT) in Rust — format layer only. No Rockstar assets; parsers are validated against the operator's own copy of the game data, which never ships with this code."
+
+[lib]
+name = "gta2"
+path = "src/lib.rs"
+
+[[bin]]
+name = "gta2-inspect"
+path = "src/main.rs"
+
+[dependencies]

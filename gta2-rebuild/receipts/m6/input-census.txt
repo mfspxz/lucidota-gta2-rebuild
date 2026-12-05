@@ -1,0 +1,12 @@
+programs scanned: 109
+IS_CHAR_HORN: 20 occurrences in 11 programs
+IS_CHAR_FIRING_AREA: 0 occurrences in 0 programs
+IS_CHAR_FIRE_ONSCREEN: 1 occurrences in 1 programs
+PUNCHED_SOMEONE: 0 occurrences in 0 programs
+BEEN_PUNCHED_BY: 1 occurrences in 1 programs
+GET_LAST_PUNCHED: 0 occurrences in 0 programs
+LOCATE_CHAR_ANY: 76 occurrences in 28 programs
+LOCATE_CHAR_ONFOOT: 47 occurrences in 17 programs
+LOCATE_CHAR_BY_CAR: 62 occurrences in 14 programs
+IS_CHAR_IN_CAR: 284 occurrences in 37 programs
+IS_CHAR_IN_ZONE: 102 occurrences in 15 programs

@@ -62,6 +62,10 @@ pub struct PhoneInfo {
     pub mission2: u16,
     /// SET_PHONE_DEAD state.
     pub dead: bool,
+    /// CHECK_ANSWERED_PHONE state.
+    pub answered: bool,
+    /// CHECK_FAIL_PHONE_TIMER state.
+    pub timer_failed: bool,
 }
 
 /// Door state (DOOR_DECLARE* / OPEN_DOOR / CLOSE_DOOR /
@@ -70,6 +74,158 @@ pub struct PhoneInfo {
 pub struct DoorState {
     pub open: bool,
     pub automatic: bool,
+}
+
+// ----------------------------------------------------------------
+// M3 simulation state
+// ----------------------------------------------------------------
+
+/// What kind of entity a declaration placed. The SCR condition
+/// family dispatches on this (car queries vs char queries).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntKind {
+    Char,
+    Car,
+    Object,
+}
+
+/// Dynamic state of one placed entity, keyed by its variable
+/// slot (lesson 4: identity is the index; the player is slot 1 —
+/// the corpus's own convention, proven at M2 for the score
+/// family and used by every char condition whose var1 is 1).
+///
+/// Every field is state the M3 conditions read, and every field's
+/// at-rest value is the value the declaration records imply:
+/// alive, unwrecked, undamaged, on foot, no events recorded.
+/// Fields whose dynamics belong to a later milestone (camera
+/// "onscreen", input "horn") exist as owned state whose M3
+/// population is empty/false — the condition is genuine over the
+/// state; the state is honestly unpopulated, and the M3 receipt
+/// names the owning milestone for each.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entity {
+    pub kind: EntKind,
+    /// SCR_f raw position (mutable: the simulation moves things).
+    pub x: i32,
+    pub y: i32,
+    pub z: i32,
+    pub rot: u16,
+    /// Cars: the declaration's car_id. Objects: obj_id. Chars:
+    /// occupation. (CHECK_CAR_MODEL / CHECK_OBJ_MODEL read it.)
+    pub model: i32,
+    /// The declaration's remap word, as a signed value.
+    pub remap: i32,
+    // -- char state --
+    /// Health on the corpus's own scale: the only CHECK_HEALTH
+    /// site tests the player against 100 (bil_km3 #1707), and
+    /// chars spawn undamaged — full health is modelled as 100.
+    /// The scale anchor is an inference from that single site,
+    /// recorded in the M3 receipt.
+    pub health: i32,
+    pub dead: bool,
+    pub arrested: bool,
+    /// Car slot the char is in, if any (IS_CHAR_IN_CAR family).
+    pub in_car: Option<u16>,
+    /// Group number from ADD_GROUP (group membership is by
+    /// number: ADD_GROUP_TO_CHARACTER in T.M.'s published forms).
+    pub group: Option<i32>,
+    pub obj_pass: bool,
+    pub obj_fail: bool,
+    pub spotted_player: bool,
+    pub heads: i32,
+    pub horn: bool,
+    pub firing: bool,
+    pub on_fire: bool,
+    pub stopped: bool,
+    pub stunned: bool,
+    pub in_air: bool,
+    pub sunk: bool,
+    // -- car state --
+    /// Damage level (CHECK_CAR_DAMAGE_LEVEL). 0 = undamaged.
+    pub damage: i32,
+    pub wrecked: bool,
+    pub crushed: bool,
+    /// Char slot of the driver, if any.
+    pub driver: Option<u16>,
+    /// Weapon ids the car carries (HAS_CAR_GOT_WEAPON).
+    pub weapons: std::collections::BTreeSet<i32>,
+    pub carbomb: bool,
+    /// Trailer slot this car is loaded ON (PUT_CAR_ON_TRAILER).
+    pub on_trailer: Option<u16>,
+    /// Trailer slot attached behind this car (IS_TRAILER_ATTACHED).
+    pub trailer_attached: Option<u16>,
+    pub emerg_lights: bool,
+}
+
+impl Entity {
+    pub fn new(kind: EntKind, x: i32, y: i32, z: i32, rot: u16, model: i32, remap: i32) -> Entity {
+        Entity {
+            kind,
+            x,
+            y,
+            z,
+            rot,
+            model,
+            remap,
+            health: 100,
+            dead: false,
+            arrested: false,
+            in_car: None,
+            group: None,
+            obj_pass: false,
+            obj_fail: false,
+            spotted_player: false,
+            heads: 0,
+            horn: false,
+            firing: false,
+            on_fire: false,
+            stopped: false,
+            stunned: false,
+            in_air: false,
+            sunk: false,
+            damage: 0,
+            wrecked: false,
+            crushed: false,
+            driver: None,
+            weapons: std::collections::BTreeSet::new(),
+            carbomb: false,
+            on_trailer: None,
+            trailer_attached: None,
+            emerg_lights: false,
+        }
+    }
+
+    /// Block coordinates of the entity's position (SCR_f raw /
+    /// 16384, floored — positions sit at block centres, .5).
+    pub fn block(&self) -> (i32, i32, i32) {
+        (
+            self.x.div_euclid(16384),
+            self.y.div_euclid(16384),
+            self.z.div_euclid(16384),
+        )
+    }
+}
+
+/// One map zone from the district's GMP (name + block rect).
+/// IS_CHAR_IN_ZONE / IS_CHAR_IN_GANGZONE resolve a script string
+/// to a zone name and test the char's block against the rect.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoneRect {
+    pub name: String,
+    pub zone_type: u8,
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+/// Bonus-object outcome state (HAS_BONUS_PASSED / _FAILED /
+/// _FINISHED), keyed by the bonus's variable slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct BonusState {
+    pub passed: bool,
+    pub failed: bool,
+    pub finished: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -145,6 +301,53 @@ pub struct World {
     pub saved_vars: BTreeMap<u16, i32>,
     /// Indices of COUNTER_SET_SAVE records (the save-slot table).
     pub save_slots: BTreeSet<u16>,
+    // -- M3 simulation state (see Entity) --
+    /// Placed entities by variable slot; the player is slot 1.
+    pub entities: BTreeMap<u16, Entity>,
+    /// The district's map zones (from the GMP), for the zone
+    /// conditions. Empty until the district loader supplies them.
+    pub zones: Vec<ZoneRect>,
+    /// Weapon-hit records: (car slot, weapon/KILLED_BY id) —
+    /// Phase 3's host account names this bookkeeping explicitly
+    /// (IsWeaponHitRecorded / ClearWeaponHitFlag).
+    pub weapon_hits: BTreeSet<(u16, i32)>,
+    /// Weapon-hit records against chars: (char slot, weapon id)
+    /// — CHECK_WEAPON_TYPE_HIT_CHAR's state.
+    pub char_hits: BTreeSet<(u16, i32)>,
+    /// Alarms currently ringing, by entity slot
+    /// (IS_ALARM_RINGING's state; unpopulated at M3).
+    pub alarms_ringing: BTreeSet<u16>,
+    /// Punch records: (victim slot, attacker slot).
+    pub punches: BTreeSet<(u16, u16)>,
+    /// Last attacker per victim (STORE_LAST_CHAR_PUNCHED).
+    pub last_punched_by: BTreeMap<u16, u16>,
+    /// Bonus outcome state by bonus slot.
+    pub bonuses: BTreeMap<u16, BonusState>,
+    /// SETUP_MODELCHECK_DESTROY target car model, when armed.
+    pub model_check_target: Option<i32>,
+    /// A target-model wreck is waiting to be consumed by
+    /// MODEL_CHECK (HAS_MODELCHECK_HAPPENED). Consume-on-read:
+    /// the compiled counting loops in bil_rm1 increment a counter
+    /// per MODEL_CHECK evaluation, which only counts wrecks if
+    /// each true evaluation consumes one event.
+    pub model_check_pending: bool,
+    /// CHECK_DEATHARREST_EXECUTED state.
+    pub death_arrest_executed: bool,
+    /// HAS_PARK_FINISHED state.
+    pub park_finished: bool,
+    /// Crane load state by crane slot (GET_CAR_INFO_FROM_CRANE's
+    /// boolean side: is the crane holding a car).
+    pub crane_holding: BTreeMap<u16, bool>,
+    /// Group leaders by group number (MAKE_NEW_LEADER_OF_GROUP).
+    pub group_leaders: BTreeMap<i32, u16>,
+    /// Items currently on screen. The camera is M4's; at M3 this
+    /// set is owned but unpopulated (IS_ITEM_ONSCREEN reads it
+    /// genuinely and finds it empty).
+    pub onscreen_items: BTreeSet<u16>,
+    /// Simulation tick: the scheduler's clock. DELAY timers are
+    /// measured in ticks. Not part of `canonical()` — the fixed
+    /// point is a property of the state, not of the clock.
+    pub tick: u64,
     /// DECLARE_MISSION operands (var1, mission-state counter var2),
     /// when the script declares them.
     pub declared_mission: Option<(u16, u16)>,
@@ -195,6 +398,178 @@ impl World {
         } else {
             self.spawns.push(spawn);
         }
+    }
+
+    // ------------------------------------------------------------
+    // M3 simulation API
+    //
+    // The state transitions the simulated world (and the M3
+    // adversarial scenarios) can perform. Script conditions read
+    // exactly this state; nothing else mutates it except the
+    // script state-effect commands the VM adjudicates as genuine.
+    // ------------------------------------------------------------
+
+    /// Register or refresh the entity a declaration placed, keyed
+    /// by variable slot. Refresh updates the declaration facts
+    /// (position, model, remap) and preserves dynamic state —
+    /// re-executing a declaration must not un-wreck a car.
+    pub fn place_entity(&mut self, slot: u16, fresh: Entity) {
+        match self.entities.get_mut(&slot) {
+            Some(e) => {
+                e.x = fresh.x;
+                e.y = fresh.y;
+                e.z = fresh.z;
+                e.rot = fresh.rot;
+                e.model = fresh.model;
+                e.remap = fresh.remap;
+            }
+            None => {
+                self.entities.insert(slot, fresh);
+            }
+        }
+    }
+
+    pub fn entity(&self, slot: u16) -> Option<&Entity> {
+        self.entities.get(&slot)
+    }
+
+    /// Wreck a car: damage full, wrecked set; if the car matches
+    /// an armed SETUP_MODELCHECK_DESTROY target, a model-check
+    /// event becomes pending.
+    pub fn wreck_car(&mut self, slot: u16) {
+        let model = match self.entities.get_mut(&slot) {
+            Some(e) => {
+                e.wrecked = true;
+                e.damage = 100;
+                Some(e.model)
+            }
+            None => None,
+        };
+        if let (Some(m), Some(target)) = (model, self.model_check_target) {
+            if m == target {
+                self.model_check_pending = true;
+            }
+        }
+    }
+
+    pub fn crush_car(&mut self, slot: u16) {
+        if let Some(e) = self.entities.get_mut(&slot) {
+            e.crushed = true;
+            e.wrecked = true;
+            e.damage = 100;
+        }
+    }
+
+    pub fn sink_car(&mut self, slot: u16) {
+        if let Some(e) = self.entities.get_mut(&slot) {
+            e.sunk = true;
+        }
+    }
+
+    pub fn kill_char(&mut self, slot: u16) {
+        if let Some(e) = self.entities.get_mut(&slot) {
+            e.dead = true;
+            e.health = 0;
+        }
+    }
+
+    /// Move an entity to a raw SCR_f position (the scenario
+    /// driver for LOCATE waits: the player walks into the area).
+    pub fn move_entity(&mut self, slot: u16, x: i32, y: i32, z: i32) {
+        if let Some(e) = self.entities.get_mut(&slot) {
+            e.x = x;
+            e.y = y;
+            e.z = z;
+        }
+        // Keep the declaration-side spawn record in step for the
+        // player (the render boundary reads spawns).
+        if slot == 1 {
+            if let Some(sp) = self.spawns.iter_mut().find(|s| s.kind == "PLAYER_PED") {
+                sp.x = x;
+                sp.y = y;
+                sp.z = z;
+            }
+        }
+    }
+
+    /// Put a char in a car (as driver when the car has none).
+    pub fn enter_car(&mut self, char_slot: u16, car_slot: u16) {
+        if let Some(c) = self.entities.get_mut(&car_slot) {
+            if c.driver.is_none() {
+                c.driver = Some(char_slot);
+            }
+        }
+        if let Some(ch) = self.entities.get_mut(&char_slot) {
+            ch.in_car = Some(car_slot);
+        }
+    }
+
+    pub fn exit_car(&mut self, char_slot: u16) {
+        let car = self.entities.get(&char_slot).and_then(|ch| ch.in_car);
+        if let Some(car_slot) = car {
+            if let Some(c) = self.entities.get_mut(&car_slot) {
+                if c.driver == Some(char_slot) {
+                    c.driver = None;
+                }
+            }
+        }
+        if let Some(ch) = self.entities.get_mut(&char_slot) {
+            ch.in_car = None;
+        }
+    }
+
+    /// Number of chars currently in a car (driver + passengers).
+    pub fn car_occupants(&self, car_slot: u16) -> i32 {
+        self.entities
+            .values()
+            .filter(|e| e.in_car == Some(car_slot))
+            .count() as i32
+    }
+
+    /// Number of living members of a group number; a char with no
+    /// group forms a singleton group of itself (the reading that
+    /// makes CHECK_NUMBER_ALIVE_IN_GROUP(player, 1) meaningful —
+    /// recorded as an inference in the M3 receipt).
+    pub fn group_alive_count(&self, char_slot: u16) -> i32 {
+        match self.entities.get(&char_slot) {
+            None => 0,
+            Some(e) => match e.group {
+                None => {
+                    if e.dead {
+                        0
+                    } else {
+                        1
+                    }
+                }
+                Some(g) => self
+                    .entities
+                    .values()
+                    .filter(|m| m.group == Some(g) && !m.dead)
+                    .count() as i32,
+            },
+        }
+    }
+
+    pub fn punch(&mut self, victim: u16, attacker: u16) {
+        self.punches.insert((victim, attacker));
+        self.last_punched_by.insert(victim, attacker);
+    }
+
+    pub fn weapon_hit_car(&mut self, car: u16, weapon: i32) {
+        self.weapon_hits.insert((car, weapon));
+    }
+
+    /// Is a char inside the named zone? Zone names resolve
+    /// through the script string table (the caller resolves the
+    /// string id); the rect test is on block coordinates.
+    pub fn char_in_zone(&self, char_slot: u16, zone_name: &str) -> bool {
+        let Some(e) = self.entities.get(&char_slot) else {
+            return false;
+        };
+        let (bx, by, _) = e.block();
+        self.zones.iter().any(|z| {
+            z.name == zone_name && bx >= z.x && bx < z.x + z.w && by >= z.y && by < z.y + z.h
+        })
     }
 
     /// Canonical text form of the world state — the input to the
@@ -250,7 +625,7 @@ impl World {
             let _ = writeln!(s, "station {k} {v}");
         }
         for (k, p) in &self.phones {
-            let _ = writeln!(s, "phone {k} {} dead={}", p.summary, p.dead);
+            let _ = writeln!(s, "phone {k} {} dead={} answered={} timer_failed={}", p.summary, p.dead, p.answered, p.timer_failed);
         }
         for (k, t) in &self.threads {
             let _ = writeln!(
@@ -285,6 +660,55 @@ impl World {
         }
         for e in &self.exec_entries {
             let _ = writeln!(s, "exec {e}");
+        }
+        // M3 simulation state.
+        for (slot, e) in &self.entities {
+            let _ = writeln!(
+                s,
+                "ent {slot} {:?} {} {} {} rot={} model={} remap={} health={} dead={} arrested={} in_car={:?} group={:?} obj={}/{} spotted={} heads={} horn={} firing={} on_fire={} stopped={} stunned={} in_air={} sunk={} damage={} wrecked={} crushed={} driver={:?} weapons={:?} carbomb={} on_trailer={:?} trailer_att={:?} emerg={}",
+                e.kind, e.x, e.y, e.z, e.rot, e.model, e.remap, e.health, e.dead,
+                e.arrested, e.in_car, e.group, e.obj_pass, e.obj_fail,
+                e.spotted_player, e.heads, e.horn, e.firing, e.on_fire,
+                e.stopped, e.stunned, e.in_air, e.sunk, e.damage, e.wrecked,
+                e.crushed, e.driver, e.weapons, e.carbomb, e.on_trailer,
+                e.trailer_attached, e.emerg_lights
+            );
+        }
+        for z in &self.zones {
+            let _ = writeln!(s, "zone {} type={} {} {} {} {}", z.name, z.zone_type, z.x, z.y, z.w, z.h);
+        }
+        for (car, w) in &self.weapon_hits {
+            let _ = writeln!(s, "weapon_hit {car} {w}");
+        }
+        for (v, a) in &self.punches {
+            let _ = writeln!(s, "punch {v} {a}");
+        }
+        for (v, a) in &self.last_punched_by {
+            let _ = writeln!(s, "last_punched {v} {a}");
+        }
+        for (k, b) in &self.bonuses {
+            let _ = writeln!(s, "bonus {k} passed={} failed={} finished={}", b.passed, b.failed, b.finished);
+        }
+        if let Some(t) = self.model_check_target {
+            let _ = writeln!(s, "model_check_target {t}");
+        }
+        let _ = writeln!(s, "model_check_pending {}", self.model_check_pending);
+        let _ = writeln!(s, "death_arrest_executed {}", self.death_arrest_executed);
+        let _ = writeln!(s, "park_finished {}", self.park_finished);
+        for (k, v) in &self.crane_holding {
+            let _ = writeln!(s, "crane_holding {k} {v}");
+        }
+        for (k, v) in &self.group_leaders {
+            let _ = writeln!(s, "group_leader {k} {v}");
+        }
+        for i in &self.onscreen_items {
+            let _ = writeln!(s, "onscreen {i}");
+        }
+        for (c, w) in &self.char_hits {
+            let _ = writeln!(s, "char_hit {c} {w}");
+        }
+        for a in &self.alarms_ringing {
+            let _ = writeln!(s, "alarm {a}");
         }
         s
     }

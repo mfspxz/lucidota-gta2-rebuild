@@ -1923,10 +1923,16 @@ fn sim_eval(
         }
         "IS_ITEM_ONSCREEN" => world.onscreen_items.contains(&v1),
         "POINT_ONSCREEN" => {
-            // A point is on screen only under a camera; the
-            // camera is M4's and no point is on screen at M3.
-            // Evaluated genuinely over that (empty) state.
-            false
+            // Payload (measured on all 12 corpus sites, e.g.
+            // bil_kh2 #1503): three SCR_f i32s — the point
+            // (x, y, z) in raw units. On screen iff the M4 camera
+            // rectangle contains (x, y); with no camera set the
+            // point is on no screen (the M3 at-rest behaviour).
+            // The z operand is carried but not tested: which
+            // z-planes the original camera tests is UNKNOWN.
+            let px = i32_at(payload, 0);
+            let py = i32_at(payload, 4);
+            world.point_onscreen(px, py)
         }
         "IS_CHAR_FIRE_ONSCREEN" => {
             e.map(|x| x.on_fire).unwrap_or(false) && world.onscreen_items.contains(&v1)

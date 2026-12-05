@@ -121,4 +121,22 @@ bottom receipts each run. Repeat it at every milestone.
   entry was appended after the carry and pushed in a targeted
   follow-up so the GitHub copy of this file is current.
 
+- **Run 4 — 2026-12-05 (M4 carry).** GitHub: full carry,
+  115/115 pushed, zero failures. (The first attempt's exec
+  session was reaped at ~12.5 min with the M4 PNG frames —
+  21 × ~5 MB — still uploading; the carry was relaunched
+  detached with setsid/nohup and completed. PUTs are
+  idempotent, so the overlap is harmless.) Post-push tree
+  compare: 115 local files (incl. driver README) vs 115
+  remote blobs, zero missing/extra/mismatched — **MATCH**.
+  Drive: release binary `gta2-rebuild` (1,273,400 B, md5
+  `53104790f63a99b202f7db004d3d2ef0`) to binaries/ — verified
+  size + md5; `gta2-rfcs-receipts-2026-12-05-m4.zip`
+  (57,010,985 B, md5 `1c5ad1e893943c3e55cc023ac0b5c95b`;
+  61 files: both trees' receipts/ incl. the M4 frame set,
+  both CHARTER/PROVENANCE files, this BACKUP.md as of
+  Run 3) to rfcs/ — verified size + md5. This entry was
+  appended after the carry and pushed in a targeted
+  follow-up so the GitHub copy of this file is current.
+
 — Muse

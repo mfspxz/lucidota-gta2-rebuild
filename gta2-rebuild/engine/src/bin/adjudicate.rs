@@ -115,13 +115,22 @@ fn note(code_class: Class, name: &str, occurrences: u64, has_schema: bool) -> St
         "START_EXEC" => "genuine: spawns a thread over the block to the matching STOP_EXEC (depth-counted); the spawner continues at the STOP_EXEC successor. Corpus: ste main setup block #749-771, wil main block, mission KF blocks.".into(),
         "STOP_EXEC" => "genuine: ends the executing thread (exec-block terminator; 99 corpus records vs 49 START_EXEC — blocks are also entered by jumps).".into(),
         "LOCATE_CHAR_ANY" | "LOCATE_CHAR_ONFOOT" | "LOCATE_CHAR_BY_CAR" | "LOC_SECOND_CHAR"
-        | "LOC_SEC_CHAR_CAR" | "LOC_SEC_CHAR_ANY" => "sim-condition: feeding an IF_JUMP it is a simulation query (M3 owns positions), evaluated false and counted. Standalone it is the language's wait construct: the thread blocks and retries next pass (never satisfied at rest).".into(),
+        | "LOC_SEC_CHAR_CAR" | "LOC_SEC_CHAR_ANY" => "sim-genuine (M3): area test over owned entity positions (rect centre/half-extent reading, labelled inference). Feeding an IF_JUMP it is a condition; standalone it is the wait construct — the thread waits at the LOCATE until the test holds.".into(),
+        "DELAY" => "genuine (M3): condition-shaped timer — var1 is the constant 65535 at all 56 corpus sites, var2 the duration in ticks; first evaluation arms the timer and reads false, the thread blocks and re-evaluates true exactly var2 ticks later. Tick wall-clock duration is UNKNOWN (no timing function in the Phase 3 host account).".into(),
+        "DELAY_HERE" => "genuine (M3): blocking sleep — the thread resumes exactly var2 ticks later at the successor (corpus durations 1-600).".into(),
+        "GET_LAST_PUNCHED" => "genuine (M3): STORE_LAST_CHAR_PUNCHED(dest, char) per T.M.'s published form — a store op, misclassified as a sim-condition at M2; zero corpus occurrences.".into(),
+        "ADD_GROUP" | "ADD_CHAR_TO_GROUP" | "MAKE_LEADER" | "REMOVE_CHAR" | "DESTROY_GROUP" => "genuine (M3): group state over owned entities (numbered groups from ADD_GROUP; ADD_CHAR_TO_GROUP joins the anchor's group).".into(),
+        "PUT_CAR_ON_TRAILER" => "genuine (M3): sets the car's on-trailer state that IS_CAR_ON_TRAILER reads.".into(),
+        "KILL_CHAR" => "genuine (M3): the char dies (HAS_CHAR_DIED reads it); 1 corpus occurrence.".into(),
+        "SETUP_MODEL_CHECK" => "genuine-record (M3): arms the MODELCHECK target model; wrecking a car of that model raises the pending event MODEL_CHECK consumes.".into(),
+        "CAR_SUNK" | "CHAR_ARRESTED" | "CHECK_OBJ_MODEL" | "PARK_FINISHED" | "POINT_ONSCREEN"
+        | "GET_CAR_FROM_CRANE" | "CAR_WRECK_IN_LOCATION" | "EMERG_LIGHTS_ON" => "sim-genuine (M3): boolean condition per T.M.'s published forms — M2 classified these as recorded-ops, leaving the thread flag stale at all 221 corpus sites (every site feeds an IF_JUMP; measured by the M3 probe).".into(),
         _ => match code_class {
             Class::Genuine => "genuine: full semantics over VM-owned state (see vm.rs).".into(),
             Class::Record => "genuine-record: complete effect is the world record written through its proven Phase 2 schema (declarations log, bindings, spawns, registries).".into(),
-            Class::RecordedOp => "recorded-op: complete script-level effect is the recorded operation (ops log + attribute write, full schema decode); simulation consequences belong to M3+.".into(),
+            Class::RecordedOp => "recorded-op: complete script-level effect is the recorded operation (ops log + attribute write, full schema decode); simulation consequences belong to later milestones.".into(),
             Class::Structural => "structural: compile-structure marker; delimits regions/bodies at load, no runtime effect.".into(),
-            Class::SimCondition => "sim-condition: query over state the M3 simulation will own; evaluated false and counted by name wherever it feeds an IF_JUMP on a taken path, never silently modelled.".into(),
+            Class::Sim => "sim-genuine (M3): condition evaluated genuinely over the simulation state the world owns (entities, zones, event records); at-rest values are the declaration-implied ones.".into(),
             Class::DeferredNoSchema => "deferred: no Phase 2 payload schema.".into(),
         },
     }

@@ -1,21 +1,21 @@
-//! gta2-rebuild: headless M1 runner.
+//! gta2-rebuild: headless M3 runner.
 //!
 //! For each district: load the asset bundle from the operator's
 //! own game data, render the overview frame, run the SCR VM over
-//! the district's main script (declaration pass, then the main
-//! thread), render the spawn region, and write a JSON run report
-//! plus PNG frames into the output directory. Deterministic: no
-//! randomness, no wall-clock input — the same data and step cap
-//! produce byte-identical reports except the PNG hashes' inputs,
-//! which are themselves the report.
+//! the district's main script (declaration sweep, then the main
+//! thread under the M3 cooperative tick scheduler), render the
+//! spawn region, and write a JSON run report plus PNG frames into
+//! the output directory. Deterministic: no randomness, no
+//! wall-clock input — the same data and step cap produce
+//! byte-identical reports except the PNG hashes' inputs, which
+//! are themselves the report.
 //!
 //! Usage:
 //!   gta2-rebuild [--district bil] [--district ste] [--steps N]
-//!                [--passes N] [--data DIR] [--out DIR]
-//! Defaults: districts bil, ste, wil; 100000 steps per pass; 60
-//! main-thread passes (runs stop at the state fixed point, well
-//! before the cap); data root from GTA2_GAME_DIR (see
-//! district::game_root); out `receipts/run`.
+//!                [--data DIR] [--out DIR]
+//! Defaults: districts bil, ste, wil; 200000 steps per run; data
+//! root from GTA2_GAME_DIR (see district::game_root); out
+//! `receipts/run`.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -57,10 +57,14 @@ fn j_strs(v: &[String]) -> String {
 }
 
 fn j_thread(t: &ThreadReport, with_trace: bool) -> String {
+    let waiting: Vec<String> = t.waiting_at.iter().map(|p| p.to_string()).collect();
     format!(
-        "{{\"start\":{},\"steps\":{},\"end\":\"{}\",\"final_pc\":{},\"distinct_opcodes\":{},\"functions_declared\":{},\"threads_run\":{},\"missions_launched\":{},\"histogram\":{},\"unmodelled\":{},\"dormant\":{},\"unevaluated_conditions\":{},\"anomalies\":{},\"trace\":{}}}",
+        "{{\"start\":{},\"steps\":{},\"ticks\":{},\"quiescent\":{},\"waiting_at\":[{}],\"end\":\"{}\",\"final_pc\":{},\"distinct_opcodes\":{},\"functions_declared\":{},\"threads_run\":{},\"missions_launched\":{},\"histogram\":{},\"unmodelled\":{},\"dormant\":{},\"unevaluated_conditions\":{},\"anomalies\":{},\"trace\":{}}}",
         t.start,
         t.steps,
+        t.ticks,
+        t.quiescent,
+        waiting.join(","),
         esc(&t.end.as_ref().map(|e| e.label()).unwrap_or_default()),
         t.final_pc.map(|p| p.to_string()).unwrap_or_else(|| "null".into()),
         t.histogram.len(),
@@ -76,15 +80,32 @@ fn j_thread(t: &ThreadReport, with_trace: bool) -> String {
     )
 }
 
+/// The district's GMP zones as world zone rects (M3: the zone
+/// conditions resolve script strings against these).
+fn world_zones(d: &district::District) -> Vec<gta2_engine::world::ZoneRect> {
+    d.gmp
+        .zones
+        .iter()
+        .map(|z| gta2_engine::world::ZoneRect {
+            name: z.name.clone(),
+            zone_type: z.zone_type,
+            x: z.x as i32,
+            y: z.y as i32,
+            w: z.w as i32,
+            h: z.h as i32,
+        })
+        .collect()
+}
+
 fn run_district(
     root: &std::path::Path,
     name: &str,
     main_steps: usize,
-    max_passes: usize,
     out: &std::path::Path,
 ) -> Result<String, String> {
     let d = district::load(root, name)?;
     let mut world = World::new();
+    world.zones = world_zones(&d);
     let block = d.script_block().to_vec();
     let mut vm = Vm::new(&d.main, &block);
     // Register the district's mission overlays so a LAUNCH_MISSION
@@ -99,59 +120,38 @@ fn run_district(
     let overview_path = out.join(format!("{name}-overview.png"));
     std::fs::write(&overview_path, &overview.png).map_err(|e| format!("write png: {e}"))?;
 
-    // Declaration pass: sweep the pre-LEVELSTART region (see
-    // vm.rs — declarations + dormant function bodies).
+    // Declaration sweep: the pre-LEVELSTART region (see vm.rs —
+    // declarations + dormant function bodies).
     let setup = vm.run_sweep(&mut world, 16);
-    // Main thread: the compiled graph reaches LEVELEND in a single
-    // pass (the completion-check cascade's back-edge returns to
-    // its head, not to a loop entry), so the game loop is modelled
-    // as repeated passes with world state persisting between
-    // them, until the state reaches a fixed point, the level
-    // finishes, a fault occurs, or the pass cap hits. Pass model
-    // status: inference from the graph shape — see M1 receipt.
-    let (passes_json, converged) = match &setup.end {
+    // Main thread under the M3 tick scheduler: the thread runs
+    // exactly once from the LEVELSTART successor; threads block
+    // on DELAY timers and LOCATE waits and the clock
+    // fast-forwards between wakes. The run ends at LEVELEND,
+    // quiescence, or the step cap. A second, resume run then
+    // proves the fixed point: at quiescence it executes zero
+    // steps and the full canonical state hash (no projection —
+    // M2's respect exclusion is gone with the pass fiction that
+    // caused the drift) is unchanged.
+    let (run_json, converged) = match &setup.end {
         Some(gta2_engine::vm::ThreadEnd::LevelStart) => {
             let start = setup.final_pc.unwrap_or(0);
-            let mut passes: Vec<String> = Vec::new();
-            let mut prev_hash: Option<String> = None;
-            let mut converged = false;
-            for pass in 0..max_passes {
-                let rep = vm.run_thread(&mut world, start, main_steps, 48);
-                let hash = sha256_hex(world.canonical().as_bytes());
-                // Convergence projection: the M1 fixed point is
-                // judged on all state except the respect map. The
-                // district setup region carries one CHANGE_RESPECT
-                // delta (bil #1061: gang 48, -5) that the engine
-                // executes once at load; the pass fiction
-                // re-executes it per pass, so respect accumulates
-                // linearly while every other state component is
-                // fixed from pass 2 (M2 receipt, statediff proof).
-                let projected: String = world
-                    .canonical()
-                    .lines()
-                    .filter(|l| !l.starts_with("respect "))
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                let proj_hash = sha256_hex(projected.as_bytes());
-                let end_label = rep.end.as_ref().map(|e| e.label()).unwrap_or_default();
-                passes.push(format!(
-                    "{{\"pass\":{},\"report\":{},\"state_sha256\":\"{}\"}}",
-                    pass + 1,
-                    j_thread(&rep, pass == 0),
-                    hash
-                ));
-                if end_label == "finished_level" || end_label.starts_with("fault") {
-                    break;
-                }
-                if prev_hash.as_deref() == Some(proj_hash.as_str()) {
-                    converged = true;
-                    break;
-                }
-                prev_hash = Some(proj_hash);
-            }
-            (format!("[{}]", passes.join(",")), converged)
+            let rep = vm.run_thread(&mut world, start, main_steps, 48);
+            let hash1 = sha256_hex(world.canonical().as_bytes());
+            let rep2 = vm.run_thread(&mut world, start, main_steps, 0);
+            let hash2 = sha256_hex(world.canonical().as_bytes());
+            let converged = rep2.steps == 0 && hash1 == hash2;
+            (
+                format!(
+                    "{{\"run\":{},\"state_sha256\":\"{}\",\"resume\":{},\"resume_state_sha256\":\"{}\"}}",
+                    j_thread(&rep, true),
+                    hash1,
+                    j_thread(&rep2, false),
+                    hash2
+                ),
+                converged,
+            )
         }
-        _ => ("[]".to_string(), false),
+        _ => ("null".to_string(), false),
     };
 
     // Spawn-region render at the player spawn (SCR_f raw / 16384 =
@@ -193,7 +193,7 @@ fn run_district(
     let nonzero_vars = world.vars.iter().filter(|&&v| v != 0).count();
 
     Ok(format!(
-        "{{\"district\":\"{name}\",\"commands\":{},\"strings\":{},\"tiles\":{},\"sprites\":{},\"cars\":{},\"zones\":{},\"lights\":{},\"audio_samples\":{},\"audio_raw_bytes\":{},\"gxt_keys\":{},\"overview_rgb_sha256\":\"{}\",\"overview_png_sha256\":\"{}\",\"setup\":{},\"main_passes\":{},\"main_converged\":{},\"spawns_total\":{},\"spawn_kinds\":{},\"player_spawn\":{},\"region_png_sha256\":{},\"score\":{},\"respect\":{},\"nonzero_vars\":{},\"events\":{},\"state_trace_sha256\":\"{}\"}}",
+        "{{\"district\":\"{name}\",\"commands\":{},\"strings\":{},\"tiles\":{},\"sprites\":{},\"cars\":{},\"zones\":{},\"lights\":{},\"audio_samples\":{},\"audio_raw_bytes\":{},\"gxt_keys\":{},\"overview_rgb_sha256\":\"{}\",\"overview_png_sha256\":\"{}\",\"setup\":{},\"main_run\":{},\"main_converged\":{},\"spawns_total\":{},\"spawn_kinds\":{},\"player_spawn\":{},\"region_png_sha256\":{},\"score\":{},\"respect\":{},\"nonzero_vars\":{},\"events\":{},\"state_trace_sha256\":\"{}\"}}",
         d.main.commands.len(),
         d.main.strings.len(),
         d.sty.tile_count.unwrap_or(0),
@@ -207,7 +207,7 @@ fn run_district(
         overview.rgb_sha256,
         overview.png_sha256,
         j_thread(&setup, true),
-        passes_json,
+        run_json,
         converged,
         world.spawns.len(),
         j_map(&spawn_kinds),
@@ -222,9 +222,10 @@ fn run_district(
 }
 
 /// Standalone verification of every mission script of every
-/// district: fresh world per mission, declaration sweep, then
-/// passes until the mission thread ends or state converges.
-/// Written to `missions.json` in the output directory.
+/// district: fresh world per mission (with the district's zones),
+/// declaration sweep, then one tick-scheduled run to quiescence,
+/// end, or cap. Written to `missions.json` in the output
+/// directory.
 fn run_missions(
     root: &std::path::Path,
     steps: usize,
@@ -237,16 +238,23 @@ fn run_missions(
         let missions = district::load_missions(root, name)?;
         for m in &missions {
             let mut world = World::new();
+            world.zones = world_zones(&d);
             let mut vm = Vm::new(&d.main, &block);
             vm.add_mission(m.key.clone(), &m.mission, m.script_block());
-            let reports = vm.run_mission_standalone(&mut world, &m.key, steps, 0, 60);
+            let reports = vm.run_mission_standalone(&mut world, &m.key, steps, 0, 1_000_000);
             let mut unmodelled: BTreeMap<String, usize> = BTreeMap::new();
             let mut unevaluated: BTreeMap<String, usize> = BTreeMap::new();
             let mut anomalies: Vec<String> = Vec::new();
             let mut ends: Vec<String> = Vec::new();
             let mut total_steps = 0usize;
+            let mut total_ticks = 0u64;
+            let mut quiescent = false;
+            let mut waiting_at: Vec<u16> = Vec::new();
             for r in &reports {
                 total_steps += r.steps;
+                total_ticks += r.ticks;
+                quiescent = r.quiescent;
+                waiting_at = r.waiting_at.clone();
                 for (k, v) in &r.unmodelled {
                     *unmodelled.entry(k.clone()).or_insert(0) += v;
                 }
@@ -257,12 +265,17 @@ fn run_missions(
                 ends.push(r.end.as_ref().map(|e| e.label()).unwrap_or_default());
             }
             let hash = sha256_hex(world.canonical().as_bytes());
+            let waiting_json: Vec<String> =
+                waiting_at.iter().map(|p| p.to_string()).collect();
             entries.push(format!(
-                "{{\"district\":\"{name}\",\"mission\":\"{}\",\"commands\":{},\"reports\":{},\"steps\":{},\"ends\":{},\"unmodelled\":{},\"unevaluated_conditions\":{},\"anomalies\":{},\"state_sha256\":\"{}\"}}",
+                "{{\"district\":\"{name}\",\"mission\":\"{}\",\"commands\":{},\"reports\":{},\"steps\":{},\"ticks\":{},\"quiescent\":{},\"waiting_at\":[{}],\"ends\":{},\"unmodelled\":{},\"unevaluated_conditions\":{},\"anomalies\":{},\"state_sha256\":\"{}\"}}",
                 esc(&m.key),
                 m.mission.commands.len(),
                 reports.len(),
                 total_steps,
+                total_ticks,
+                quiescent,
+                waiting_json.join(","),
                 j_strs(&ends),
                 j_map(&unmodelled),
                 j_map(&unevaluated),
@@ -334,27 +347,15 @@ fn run_other_mains(
         let mut anomalies = sweep.anomalies.clone();
         if matches!(sweep.end, Some(gta2_engine::vm::ThreadEnd::LevelStart)) {
             let start_pc = sweep.final_pc.unwrap_or(0);
-            let mut prev: Option<String> = None;
-            for _ in 0..60 {
-                let rep = vm.run_thread(&mut world, start_pc, steps, 0);
-                for (k, v) in &rep.unmodelled {
-                    *unmodelled.entry(k.clone()).or_insert(0) += v;
-                }
-                for (k, v) in &rep.unevaluated_conditions {
-                    *unevaluated.entry(k.clone()).or_insert(0) += v;
-                }
-                anomalies.extend(rep.anomalies.iter().cloned());
-                let label = rep.end.as_ref().map(|e| e.label()).unwrap_or_default();
-                ends.push(label.clone());
-                let hash = sha256_hex(world.canonical().as_bytes());
-                if label == "finished_level" || label.starts_with("fault") {
-                    break;
-                }
-                if prev.as_deref() == Some(hash.as_str()) {
-                    break;
-                }
-                prev = Some(hash);
+            let rep = vm.run_thread(&mut world, start_pc, steps, 0);
+            for (k, v) in &rep.unmodelled {
+                *unmodelled.entry(k.clone()).or_insert(0) += v;
             }
+            for (k, v) in &rep.unevaluated_conditions {
+                *unevaluated.entry(k.clone()).or_insert(0) += v;
+            }
+            anomalies.extend(rep.anomalies.iter().cloned());
+            ends.push(rep.end.as_ref().map(|e| e.label()).unwrap_or_default());
         }
         let hash = sha256_hex(world.canonical().as_bytes());
         entries.push(format!(
@@ -377,8 +378,7 @@ fn run_other_mains(
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut districts: Vec<String> = Vec::new();
-    let mut steps: usize = 100_000;
-    let mut passes: usize = 60;
+    let mut steps: usize = 200_000;
     let mut out = PathBuf::from("receipts/run");
     let mut data: Option<PathBuf> = None;
     let mut i = 0;
@@ -390,11 +390,12 @@ fn main() -> ExitCode {
             }
             "--steps" => {
                 i += 1;
-                steps = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(100_000);
+                steps = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(200_000);
             }
             "--passes" => {
+                // M2 compatibility: accepted and ignored — the
+                // M3 tick scheduler has no passes.
                 i += 1;
-                passes = args.get(i).and_then(|s| s.parse().ok()).unwrap_or(60);
             }
             "--out" => {
                 i += 1;
@@ -421,7 +422,7 @@ fn main() -> ExitCode {
     }
     let mut failed = false;
     for name in &districts {
-        match run_district(&root, name, steps, passes, &out) {
+        match run_district(&root, name, steps, &out) {
             Ok(json) => {
                 let path = out.join(format!("{name}.json"));
                 if let Err(e) = std::fs::write(&path, format!("{json}\n")) {

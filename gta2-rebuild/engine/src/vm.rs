@@ -1030,6 +1030,12 @@ impl Vm {
             "COUNTER_SET_SAVE" => {
                 world.save_slots.insert(cmd.index);
             }
+            "SOUND_DECSET" => {
+                // M5: the fused declare+create sound object.
+                // Its identity is its own command index (the
+                // M5 linkage census in the M5 receipt).
+                Self::register_sound(world, cmd.index, prog.payload(cmd));
+            }
             "FINISH_SCORE" | "TOTAL_MISSIONS" | "TOTAL_SECRETS" | "PASSED_FLAG"
             | "1_PASSED_FLAG" | "2_PASSED_FLAG" | "3_PASSED_FLAG" | "SECRETS_PASSED"
             | "SECRETS_FAILED" | "GANG_1_MISSION_TOTAL" | "GANG_2_MISSION_TOTAL"
@@ -1079,6 +1085,48 @@ impl Vm {
                     .unwrap_or_else(|| i32_at(prog.payload(cmd), 4));
                 world.attributes.insert((t, name.to_string()), value);
             }
+        }
+        // M5: sound-object creation and deletion. CREATE_SOUND
+        // binds its object into the SOUND declaration slot its
+        // varname names; DELETE_ITEM on a sound slot removes
+        // the emitter (the DMA manual's documented removal).
+        if name == "CREATE_SOUND" {
+            if let Some(slot) = prog.field_u16(cmd, "varname") {
+                Self::register_sound(world, slot, prog.payload(cmd));
+            }
+        } else if name == "DELETE_ITEM" {
+            let target = p1(prog.payload(cmd));
+            if world.sounds.remove(&target).is_some() {
+                world
+                    .audio_log
+                    .push(format!("t{} delete slot={}", world.tick, target));
+            }
+        }
+    }
+
+    /// M5: register (or refresh) a script sound object and log
+    /// the creation in the audio event log when the registration
+    /// is new or changed — re-executing an identical declaration
+    /// is a refresh, not a new creation (the M1 spawn rule).
+    /// The payload is the sound family's 20-byte shape: SCR_f
+    /// position at 4/8/12, sound type at 16, play type at 17.
+    fn register_sound(world: &mut World, slot: u16, payload: &[u8]) {
+        if payload.len() < 18 {
+            return;
+        }
+        let def = crate::world::SoundDef {
+            x: i32_at(payload, 4),
+            y: i32_at(payload, 8),
+            z: i32_at(payload, 12),
+            sound_id: payload[16],
+            play_type: payload[17],
+        };
+        if world.sounds.get(&slot) != Some(&def) {
+            world.sounds.insert(slot, def);
+            world.audio_log.push(format!(
+                "t{} create slot={} type={} pt={} pos=({},{},{})",
+                world.tick, slot, def.sound_id, def.play_type, def.x, def.y, def.z
+            ));
         }
     }
 
@@ -1285,7 +1333,17 @@ impl Vm {
                     .push(format!("DISPLAY_BRIEF {} @{}", p1(payload), cmd.index));
             }
             "DISPLAY_MESSAGE" => {
-                world.messages.insert(p1(payload));
+                let id = p1(payload);
+                world.messages.insert(id);
+                // M5: a displayed message with a documented
+                // announcer vocal (the DMA manual's table) is
+                // an audio event on the vocal channel.
+                if let Some(file) = crate::audio::vocal_for_message(id) {
+                    world.audio_log.push(format!(
+                        "t{} vocal msg={} file={}",
+                        world.tick, id, file
+                    ));
+                }
             }
             "CLEAR_BRIEFS" => {
                 world.briefs.clear();

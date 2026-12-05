@@ -38,6 +38,26 @@ pub struct Spawn {
     pub rot: u16,
 }
 
+/// A script sound object (M5): a SOUND_DECSET declaration or
+/// the object a CREATE_SOUND binds into a SOUND declaration
+/// slot. Identity is the declaration slot (the M5 linkage
+/// census in the M5 receipt): the map key is the slot — a
+/// SOUND_DECSET's own command index, or the varname a
+/// CREATE_SOUND carries. Positions are SCR_f raw values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SoundDef {
+    pub x: i32,
+    pub y: i32,
+    pub z: i32,
+    /// The script sound type (payload byte 16 of the family's
+    /// 20-byte record shape).
+    pub sound_id: u8,
+    /// The script play type (payload byte 17): 0 = PLAY_FOREVER,
+    /// 1 = PLAY_INSTANT. The byte-to-enum mapping is graded
+    /// INFERENCE in the M5 receipt.
+    pub play_type: u8,
+}
+
 /// A registered script thread (THREAD_DECLARE* record).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ThreadInfo {
@@ -361,6 +381,16 @@ pub struct World {
     /// Named occurrences in execution order: LEVELSTART,
     /// FINISH_LEVEL, LAUNCH_MISSION <string-id>, ...
     pub events: Vec<String>,
+    /// Script sound objects by declaration slot (M5).
+    /// Presentation-layer state: like `tick` and `camera`, it
+    /// is not part of `canonical()`, so the M1–M4 fixed-point
+    /// hashes reproduce byte-for-byte.
+    pub sounds: BTreeMap<u16, SoundDef>,
+    /// Tick-stamped audio event log (M5): emitter creations
+    /// and deletions and announcer vocal events, in execution
+    /// order. A run log, not state — excluded from
+    /// `canonical()` like `events`.
+    pub audio_log: Vec<String>,
 }
 
 impl World {

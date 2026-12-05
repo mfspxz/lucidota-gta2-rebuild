@@ -183,5 +183,32 @@ bottom receipts each run. Repeat it at every milestone.
   with the artifacts copied verbatim into receipts/m6/ —
   an output redirect only, recorded in
   receipts/M6-RECEIPT.md §7.
+- **Run 7 — 2026-12-05 (M7 carry; programme closure).**
+  GitHub: full carry, 159 files + repo README. The first
+  attempt was stopped before its carry list reached the
+  receipts staging zip (built inside the tree for the
+  Drive upload, then moved out — the driver snapshots its
+  file list at launch and would have carried the 57 MB
+  zip); the relaunched carry completed 153/159, with 5
+  transient connection failures (render2.rs, scr_probe.rs,
+  ste.json, wil-overview.png, M7-DISPOSITIONS.md) landing
+  on single-file retries. A final 2-file follow-up carried
+  the push log and the verification script itself.
+  Post-push tree compare
+  (`receipts/m7/verify_tree.py`: recursive tree vs locally
+  computed git blob SHA-1s): 159 local files vs 160 remote
+  blobs (incl. README), zero missing/extra/mismatched —
+  **MATCH**. Drive: release binary `gta2-rebuild-m7`
+  (1,304,808 B, md5 `8119d6f37a53e7e9ce79748fd9fc89cb`)
+  to binaries/ — verified size + md5;
+  `gta2-rfcs-receipts-2026-12-05-m7.zip` (57,283,377 B,
+  md5 `36a9ce64c5524b0ebfa7086ea14273ef`; 89 files: both
+  trees' receipts/ incl. receipts/m7/, both PROVENANCE
+  files, CHARTER.md, this BACKUP.md as of Run 6) to rfcs/
+  — verified size + md5. This entry was appended after
+  the carry and pushed in a targeted follow-up so the
+  GitHub copy of this file is current. With this run the
+  programme is closed (receipts/M7-RECEIPT.md): GTA2 v1
+  VERIFIED-DONE.
 
 — Muse

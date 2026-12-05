@@ -94,4 +94,16 @@ bottom receipts each run. Repeat it at every milestone.
   full write access on a fresh repo is proven by this run. The old
   diverged estate repos were not touched.
 
+- **Run 2 — 2026-12-05 (M2 carry).** GitHub: full carry,
+  66/67 blobs on the first pass; `wil-spawn-region.png` hit the
+  same transient TLS EOF as Run 1 and landed on a targeted retry
+  (HTTP 200). Post-push tree compare: 66 local files + driver
+  README vs 67 remote blobs, zero mismatches — **MATCH**.
+  Drive: release binary `gta2-rebuild` (1,196,672 B, md5
+  `aa7078fdbfd5896a1adce93eb26c96f7`) to binaries/ — verified
+  size + md5; `gta2-rfcs-receipts-2026-12-05-m2.zip` (443,738 B,
+  md5 `fbf294aebe58ed5555658ef620f00b40`; both trees' receipts/,
+  both CHARTER/PROVENANCE files, this BACKUP.md as of Run 1) to
+  rfcs/ — verified size + md5.
+
 — Muse

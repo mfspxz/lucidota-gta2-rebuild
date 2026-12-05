@@ -84,7 +84,7 @@ the state at charter time; receipts move them.
 | S6 | World simulation (player ped, char behaviour, traffic on the RGEN route graph, car physics, block collision) | RGEN recovery (PHASE2-RGEN); GMP block grid; gta2_re function maps (study); Phase 3 receipts (landed) | M3: deterministic fixed-point sim; scripted-input state traces; route-graph traversal proofs on all 17 maps | PARTIAL — M3 landed the script-visible world-state layer + tick scheduler with a deterministic fixed point (receipts/M3-RECEIPT.md); movement/traffic/physics behaviour and route-graph proofs remain UNKNOWN, open |
 | S7 | Full renderer (sprites, cars, tile animations, lighting model, HUD + GXT text, camera) | STY sprite/car tables; GMP ANIM/LGHT chunks; PHASE2-RENDER limits (rotation convention stated, not verified) | M4: region renders at sprite fidelity; animation/light state traces; orientation convention resolved against documented behaviour or carried UNKNOWN | PROVEN at M4 scope — sprite-fidelity renders of the live M3 world in all 3 districts (byte-identical double runs; base layer byte-matches Phase 2), ANIM/LGHT state machines + traces, brief_id→GXT text path, camera populating onscreen state, DMA angle system (0=S/90=E/180=N/270=W) resolved from the scripting manual §2.3; carried UNKNOWN with deciding evidence named: stored-sprite front edge, ped occupation→sprite identity, wreck→delta-set selection, light/shade curves (receipts/M4-RECEIPT.md) |
 | S8 | Audio (SDT/RAW banks, positional playback model, loose-WAV announcer) | PHASE2-SDT (978 records, 4 banks, rate-as-encoding-tag) | M5: sample-accurate decode of all 978 records (already proven at format layer); playback *model* verified headless; device output only behind an operator-approved platform decision | Decode PROVEN; playback model PROVEN at M5 scope (receipts/M5-RECEIPT.md): bank mechanics incl. field4 = rate-variation range, field5 = loop start; script-emitter event model; announcer id→file mapping. Positional gain/pan curves = STATED MODEL (inference); play-type byte mapping INFERENCE; type→bank-index UNKNOWN; device output UNKNOWN, operator-gated |
-| S9 | Game loop & level lifecycle (score, gangs/respect, mission flow, FINISH_LEVEL, bonus/multiplayer map compositions via MMP) | MMP manifests (Phase 1 census); main-script cascades (M1 probe) | M7 differential campaign: scripted play traces on all 3 districts; MMP compositions load-tested (25 multiplayer maps) | UNKNOWN — M7 |
+| S9 | Game loop & level lifecycle (score, gangs/respect, mission flow, FINISH_LEVEL, bonus/multiplayer map compositions via MMP) | MMP manifests (Phase 1 census); main-script cascades (M1 probe) | M7 differential campaign: scripted play traces on all 3 districts; MMP compositions load-tested (30 multiplayer maps — the Phase 1 census and the on-disk inventory both count 30 .mmp; this row's earlier "25" was an erratum, corrected at M6) | PARTIAL — M6 landed the composition + lifecycle + input parts PROVEN at M6 scope: all 30 MMP manifests load as compositions and resolve their assets (42/42 with districts + bonus), the front-end state machine runs Title → ModeSelect → LEVELSTART → scripted play slice → FINISH_LEVEL → LevelFinished, and input reaches the sim from recorded traces (receipts/M6-RECEIPT.md). Score/gang/mission-flow depth and the row-by-row re-verdict remain M7 |
 | S10 | Multiplayer (networked) | Function inventories only; no protocol captures exist | **Decision (explicit): OUT of the 1-for-1 claim.** MMP *compositions* are in scope (S9); the original's network protocol is the least-evidenced subsystem (no captures, function maps only) and is excluded until the operator rules otherwise. Local data for multiplayer maps loads identically to single-player. | EXCLUDED by charter, operator may override |
 
 ## Milestones (dependency order)
@@ -128,8 +128,24 @@ the state at charter time; receipts move them.
   are carried UNKNOWN with their deciding evidence named.
 - **M5 — Audio.** Bank playback model; announcer WAVs; device
   backend only on an operator decision.
-- **M6 — Input & front-end.** Keyboard/gamepad input mapping,
-  menus as MMP compositions (Lesson 10: a mode is a manifest).
+- **M6 — Input & front-end.** *(Landed 2026-12-05 —
+  receipt: `receipts/M6-RECEIPT.md`; artifacts in
+  `receipts/m6/`.)* Keyboard/gamepad input mapping,
+  menus as MMP compositions (Lesson 10: a mode is a
+  manifest). The action vocabulary is PROVEN from the
+  manager's control configuration (factory defaults
+  UNKNOWN, bindings stated); the deterministic trace
+  format drives the sim — a recorded walk releases a
+  LOCATE wait end-to-end, input-owned conditions read
+  trace-populated fields only, and all 42 compositions
+  (30 MMP + 3 district + 9 bonus) load-test clean. The
+  front-end state machine runs the full lifecycle
+  Title → ModeSelect → LEVELSTART → play slice →
+  FINISH_LEVEL → LevelFinished on a bonus composition.
+  End-to-end horn gates stay UNKNOWN: every IS_CHAR_HORN
+  conjunction in the corpus also requires an S6
+  car-positioning conjunct (deciding evidence named in
+  the receipt).
 - **M7 — Differential campaign & closure.** Golden traces across
   all districts and missions; the subsystem checklist re-verdicted
   row by row; the programme closes only when no row rests on an

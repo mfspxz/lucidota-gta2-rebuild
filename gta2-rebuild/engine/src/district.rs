@@ -159,3 +159,63 @@ impl District {
         &self.scr_bytes[start..start + gta2::scr::MAIN_SCRIPT_BYTES]
     }
 }
+
+/// One mission overlay script of a district.
+pub struct MissionFile {
+    /// Lowercase `.scr` filename, e.g. "bil_end.scr" — the key
+    /// LAUNCH_MISSION resolution produces (string-table filename
+    /// with `.mis` replaced by `.scr`).
+    pub key: String,
+    pub mission: gta2::scr::MissionScr,
+    pub bytes: Vec<u8>,
+}
+
+impl MissionFile {
+    /// The mission's raw script block (everything after the 8-byte
+    /// header and the 1536-entry pointer table).
+    pub fn script_block(&self) -> Vec<u8> {
+        let start = 8 + gta2::scr::MISSION_POINTERS * 2;
+        self.bytes[start..].to_vec()
+    }
+}
+
+/// Load every mission script in the district's mission directory
+/// (`data/<district>/`), sorted by filename for determinism.
+/// Multiplayer mains live directly in `data/` and are not
+/// missions; they are not loaded here.
+pub fn load_missions(root: &Path, district: &str) -> Result<Vec<MissionFile>, String> {
+    let data_dir = root.join("App_Executables").join("data");
+    let Some(dir) = find_dir(&data_dir, district) else {
+        return Ok(Vec::new());
+    };
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .map_err(|e| format!("read {}: {e}", dir.display()))?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.extension()
+                .map(|x| x.to_string_lossy().to_lowercase() == "scr")
+                .unwrap_or(false)
+        })
+        .collect();
+    paths.sort();
+    let mut out = Vec::new();
+    for path in paths {
+        let bytes = std::fs::read(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+        let key = path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        match gta2::scr::parse(&bytes).map_err(|e| format!("scr {}: {e}", path.display()))? {
+            Scr::Mission(m) => out.push(MissionFile {
+                key,
+                mission: m,
+                bytes,
+            }),
+            Scr::Main(_) => {
+                return Err(format!("{} parses as a main script, not a mission", path.display()))
+            }
+        }
+    }
+    Ok(out)
+}

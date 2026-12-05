@@ -73,7 +73,7 @@
 //! counted, never hidden), or deferred (no schema exists to
 //! decode it with; none occur in the corpus).
 
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashSet};
 
 use gta2::disasm::{self, FieldValue};
 use gta2::opcodes;
@@ -114,7 +114,7 @@ impl Program {
         }
     }
 
-    fn payload<'a>(&'a self, cmd: &Command) -> &'a [u8] {
+    pub fn payload<'a>(&'a self, cmd: &Command) -> &'a [u8] {
         let start = cmd.offset + 8;
         let end = cmd.offset + cmd.len;
         if start > end || end > self.block.len() {
@@ -145,7 +145,7 @@ impl Program {
 
     /// One-line decoded summary of a command (the disassembler's
     /// own rendering: index, name, every field view).
-    fn summary(&self, cmd: &Command) -> String {
+    pub fn summary(&self, cmd: &Command) -> String {
         disasm::disassemble_command(&self.block, cmd)
             .unwrap_or_else(|_| format!("#{} {}", cmd.index, name_of(cmd.type_code)))
     }
@@ -222,6 +222,18 @@ pub struct ThreadReport {
     pub threads_run: usize,
     /// Missions launched during this pass/sweep, by filename.
     pub missions_launched: Vec<String>,
+    /// Ticks consumed by this run (M3 tick scheduler).
+    pub ticks: u64,
+    /// The run reached quiescence: no thread can advance without
+    /// an external world change (M3's fixed point, by
+    /// construction — see the scheduler).
+    pub quiescent: bool,
+    /// Program counters of threads still waiting at quiescence.
+    pub waiting_at: Vec<u16>,
+    /// First tick at which each command index executed.
+    pub first_tick: BTreeMap<u16, u64>,
+    /// World events with the tick at which they fired.
+    pub event_ticks: Vec<(String, u64)>,
 }
 
 impl ThreadReport {
@@ -248,6 +260,16 @@ impl ThreadReport {
         self.anomalies.extend(other.anomalies);
         self.missions_launched.extend(other.missions_launched);
         self.trace.extend(other.trace);
+        self.ticks += other.ticks;
+        self.quiescent = other.quiescent;
+        self.waiting_at = other.waiting_at;
+        for (k, v) in other.first_tick {
+            let e = self.first_tick.entry(k).or_insert(v);
+            if v < *e {
+                *e = v;
+            }
+        }
+        self.event_ticks.extend(other.event_ticks);
     }
 }
 
@@ -267,8 +289,9 @@ pub enum Class {
     RecordedOp,
     /// Compile-structure marker; no runtime effect.
     Structural,
-    /// Condition over state the simulation (M3) will own.
-    SimCondition,
+    /// Condition over state the simulation owns (M3): evaluated
+    /// genuinely against the world model (`sim_eval`).
+    Sim,
     /// No Phase 2 schema exists; cannot be decoded. None occur in
     /// the corpus.
     DeferredNoSchema,
@@ -281,7 +304,7 @@ impl Class {
             Class::Record => "genuine-record",
             Class::RecordedOp => "recorded-op",
             Class::Structural => "structural",
-            Class::SimCondition => "sim-condition",
+            Class::Sim => "sim-genuine",
             Class::DeferredNoSchema => "deferred-no-schema",
         }
     }
@@ -306,7 +329,16 @@ fn is_genuine_condition(name: &str) -> bool {
 }
 
 /// Conditions over simulated state (positions, health, damage,
-/// group membership, event flags): M3 owns the state they query.
+/// group membership, event flags): M3 owns the state they query
+/// and evaluates them genuinely against it (see `sim_eval`).
+/// The name set is the M2 sim-condition family plus the boolean
+/// commands T.M.'s published forms mark as conditions that M2
+/// had classified as recorded-ops (CAR_SUNK, CHAR_ARRESTED,
+/// CHECK_OBJ_MODEL, PARK_FINISHED, POINT_ONSCREEN,
+/// GET_CAR_FROM_CRANE, CAR_WRECK_IN_LOCATION, EMERG_LIGHTS_ON —
+/// every corpus site of each feeds an IF_JUMP, measured in the
+/// M3 probe; M2's executor left the thread flag stale at those
+/// 221 sites) plus the STOP_LOCATE boolean forms.
 fn is_sim_condition(name: &str) -> bool {
     matches!(
         name,
@@ -365,7 +397,17 @@ fn is_sim_condition(name: &str) -> bool {
             | "PUNCHED_SOMEONE"
             | "CHECK_PHONE"
             | "CHECK_PHONETIMER"
-            | "GET_LAST_PUNCHED"
+            | "CAR_SUNK"
+            | "CHAR_ARRESTED"
+            | "CHECK_OBJ_MODEL"
+            | "PARK_FINISHED"
+            | "POINT_ONSCREEN"
+            | "GET_CAR_FROM_CRANE"
+            | "CAR_WRECK_IN_LOCATION"
+            | "EMERG_LIGHTS_ON"
+            | "STOP_LOCATE_CHAR_ANY"
+            | "STOP_LOCATE_CHAR_FOOT"
+            | "STOP_LOCATE_CHAR_CAR"
     )
 }
 
@@ -471,6 +513,14 @@ fn is_genuine(name: &str) -> bool {
                 | "DELAY"
                 | "DELAY_HERE"
                 | "LAUNCH_MISSION"
+                | "GET_LAST_PUNCHED"
+                | "ADD_GROUP"
+                | "ADD_CHAR_TO_GROUP"
+                | "MAKE_LEADER"
+                | "REMOVE_CHAR"
+                | "DESTROY_GROUP"
+                | "PUT_CAR_ON_TRAILER"
+                | "KILL_CHAR"
         )
 }
 
@@ -559,7 +609,7 @@ pub fn classify(code: u16) -> Class {
         return Class::Genuine;
     }
     if is_sim_condition(name) || is_locate(name) {
-        return Class::SimCondition;
+        return Class::Sim;
     }
     if is_record(name) {
         return Class::Record;
@@ -645,6 +695,17 @@ enum Outcome {
     Launch(String),
 }
 
+/// Why a thread is waiting (M3 cooperative tick scheduler).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Wait {
+    /// Sleeping until this tick (DELAY / DELAY_HERE).
+    Until(u64),
+    /// Waiting at the LOCATE command with this index until its
+    /// area test holds (standalone LOCATE, and DELAY-condition
+    /// re-entry is an Until wait on the DELAY command itself).
+    Locate(u16),
+}
+
 #[derive(Debug, Clone)]
 struct ThreadState {
     pc: u16,
@@ -662,6 +723,10 @@ struct ThreadState {
     group_open: bool,
     /// True for the district main thread / a mission's main thread.
     is_main: bool,
+    /// Pending wait, when the thread is blocked.
+    wait: Option<Wait>,
+    /// An armed DELAY condition timer: (start tick, duration).
+    delay_timer: Option<(u64, u16)>,
 }
 
 impl ThreadState {
@@ -672,6 +737,8 @@ impl ThreadState {
             flag: false,
             group_open: false,
             is_main,
+            wait: None,
+            delay_timer: None,
         }
     }
     /// Combine one condition result into the flag. `or_mode` is
@@ -714,15 +781,41 @@ fn group_or_mode(prog: &Program, cmd: &Command) -> bool {
     false
 }
 
+/// A resumable run of one program under the M3 tick scheduler:
+/// the live thread queue plus whether the main thread has been
+/// started and how it ended, if it has. A run is advanced by
+/// `run_ticks`; between advances the caller may change the world
+/// through the simulation API and resume — that is the staged
+/// scenario mechanism (and the shape of a live engine frame loop).
+#[derive(Debug, Default)]
+pub struct ProgRun {
+    threads: Vec<ThreadState>,
+    started: bool,
+    main_end: Option<ThreadEnd>,
+}
+
+impl ProgRun {
+    /// Program counters of the threads still waiting.
+    pub fn waiting_pcs(&self) -> Vec<u16> {
+        self.threads.iter().map(|t| t.pc).collect()
+    }
+    /// The main thread's end, once it has ended.
+    pub fn main_end(&self) -> Option<&ThreadEnd> {
+        self.main_end.as_ref()
+    }
+    /// True when no thread remains live.
+    pub fn is_empty(&self) -> bool {
+        self.threads.is_empty()
+    }
+}
+
 pub struct Vm {
     main: Program,
     missions: BTreeMap<String, Program>,
     /// Missions whose declaration sweep has already run.
     swept_missions: HashSet<String>,
-    /// Main thread saved across passes when it blocks.
-    main_saved: Option<ThreadState>,
-    /// Exec threads still live (blocked) across passes.
-    exec_live: Vec<ThreadState>,
+    /// The main program's resumable run state (M3 tick scheduler).
+    main_run: ProgRun,
 }
 
 impl Vm {
@@ -731,8 +824,7 @@ impl Vm {
             main: Program::from_main(main, block),
             missions: BTreeMap::new(),
             swept_missions: HashSet::new(),
-            main_saved: None,
-            exec_live: Vec::new(),
+            main_run: ProgRun::default(),
         }
     }
 
@@ -745,6 +837,16 @@ impl Vm {
 
     pub fn main_program(&self) -> &Program {
         &self.main
+    }
+
+    /// A loaded mission program by filename key.
+    pub fn mission_program(&self, key: &str) -> Option<&Program> {
+        self.missions.get(key)
+    }
+
+    /// All loaded mission filename keys, in order.
+    pub fn mission_keys(&self) -> Vec<String> {
+        self.missions.keys().cloned().collect()
     }
 
     /// Index of the LEVELSTART command in the main script.
@@ -819,6 +921,47 @@ impl Vm {
                 z,
                 rot,
             });
+            // M3: the same declaration places a simulation
+            // entity, keyed by its variable slot (the player,
+            // whose schema carries no varname, is slot 1 — the
+            // corpus's own convention).
+            let kind = if name.contains("CAR") {
+                Some(crate::world::EntKind::Car)
+            } else if name.contains("CHAR") || name == "PLAYER_PED" {
+                Some(crate::world::EntKind::Char)
+            } else if name.contains("OBJ") {
+                Some(crate::world::EntKind::Object)
+            } else {
+                None
+            };
+            if let Some(kind) = kind {
+                let fields = prog.decoded(cmd).unwrap_or_default();
+                let get_i32 = |want: &str| -> Option<i32> {
+                    fields.iter().find(|(n, _)| n == want).and_then(|(_, v)| match v {
+                        FieldValue::U16(a) => Some(*a as i32),
+                        FieldValue::I16(a) => Some(*a as i32),
+                        FieldValue::U8(a) => Some(*a as i32),
+                        FieldValue::I32(a) => Some(*a),
+                        _ => None,
+                    })
+                };
+                let slot = if name == "PLAYER_PED" {
+                    Some(1u16)
+                } else {
+                    get_i32("varname").map(|v| v as u16)
+                };
+                if let Some(slot) = slot {
+                    let model = get_i32("car_id")
+                        .or_else(|| get_i32("obj_id"))
+                        .or_else(|| get_i32("occupation"))
+                        .unwrap_or(0);
+                    let remap = get_i32("remap").unwrap_or(0);
+                    world.place_entity(
+                        slot,
+                        crate::world::Entity::new(kind, x, y, z, rot, model, remap),
+                    );
+                }
+            }
         }
     }
 
@@ -855,6 +998,8 @@ impl Vm {
                         mission1,
                         mission2,
                         dead: false,
+                        answered: false,
+                        timer_failed: false,
                     });
             }
             "SET_GANG_INFO1" | "SET_GANG_INFO2" => {
@@ -869,6 +1014,18 @@ impl Vm {
             "DOOR_DECLARE_S1" | "DOOR_DECLARE_S2" | "DOOR_DECLARE_S3" | "DOOR_DECLARE_D1"
             | "DOOR_DECLARE_D2" | "DOOR_DECLARE_D3" => {
                 world.doors.entry(cmd.index).or_default();
+            }
+            "SETUP_MODEL_CHECK" => {
+                // SETUP_MODELCHECK_DESTROY(car_model): arm the
+                // model-check target (M3 genuine record effect).
+                let payload = prog.payload(cmd);
+                world.model_check_target = Some(i32_at(payload, 4));
+                world.model_check_pending = false;
+            }
+            "BONUS_DECLARE" => {
+                if let Some(v) = prog.field_u16(cmd, "varname") {
+                    world.bonuses.entry(v).or_default();
+                }
             }
             "COUNTER_SET_SAVE" => {
                 world.save_slots.insert(cmd.index);
@@ -1221,6 +1378,79 @@ impl Vm {
                         .insert((target, "SET_PHONE_DEAD".to_string()), 1);
                 }
             }
+            "GET_LAST_PUNCHED" => {
+                // STORE_LAST_CHAR_PUNCHED(dest, char): a store
+                // op (T.M.'s published form), misclassified as a
+                // sim-condition at M2; zero corpus occurrences.
+                let v = world
+                    .last_punched_by
+                    .get(&p2(payload))
+                    .copied()
+                    .unwrap_or(0) as i32;
+                world.set_var(p1(payload), v);
+            }
+            "ADD_GROUP" => {
+                // ADD_GROUP_TO_CHARACTER(char, group#).
+                if let Some(e) = world.entities.get_mut(&p1(payload)) {
+                    e.group = Some(p2i(payload) as i32);
+                }
+            }
+            "ADD_CHAR_TO_GROUP" => {
+                // ADD_CHAR_TO_GROUP(anchor, member): the member
+                // takes the anchor's group; an anchor with no
+                // group yet founds one keyed by its own slot.
+                let anchor = p1(payload);
+                let member = p2(payload);
+                let g = world
+                    .entities
+                    .get(&anchor)
+                    .and_then(|e| e.group)
+                    .unwrap_or(anchor as i32 + 1_000_000);
+                if let Some(e) = world.entities.get_mut(&anchor) {
+                    if e.group.is_none() {
+                        e.group = Some(g);
+                    }
+                }
+                if let Some(e) = world.entities.get_mut(&member) {
+                    e.group = Some(g);
+                }
+            }
+            "MAKE_LEADER" => {
+                // MAKE_NEW_LEADER_OF_GROUP(char, group#).
+                world
+                    .group_leaders
+                    .insert(p2i(payload) as i32, p1(payload));
+            }
+            "REMOVE_CHAR" => {
+                // REMOVE_CHAR_FROM_GROUP(a, b): b leaves its group.
+                if let Some(e) = world.entities.get_mut(&p2(payload)) {
+                    e.group = None;
+                }
+            }
+            "DESTROY_GROUP" => {
+                // DESTROY_GROUP(anchor): every member of the
+                // anchor's group leaves it.
+                let g = world.entities.get(&p1(payload)).and_then(|e| e.group);
+                if let Some(g) = g {
+                    for e in world.entities.values_mut() {
+                        if e.group == Some(g) {
+                            e.group = None;
+                        }
+                    }
+                    world.group_leaders.remove(&g);
+                }
+            }
+            "PUT_CAR_ON_TRAILER" => {
+                if let Some(e) = world.entities.get_mut(&p1(payload)) {
+                    e.on_trailer = Some(p2(payload));
+                }
+                if let Some(t) = world.entities.get_mut(&p2(payload)) {
+                    t.trailer_attached = Some(p1(payload));
+                }
+            }
+            "KILL_CHAR" => {
+                world.kill_char(p1(payload));
+            }
             _ => return false,
         }
         true
@@ -1267,7 +1497,12 @@ fn exec_thread(
 ) -> Outcome {
     loop {
         if *budget == 0 {
-            return Outcome::Ended(ThreadEnd::StepCap);
+            // Budget exhaustion suspends the thread at its next
+            // command (pc untouched, no wait): a resumable cap,
+            // not a script outcome. The scheduler records the
+            // StepCap end for the run while the thread stays
+            // live — staged scenario runs resume past it.
+            return Outcome::Blocked;
         }
         let Some(cmd) = prog.commands.get(&th.pc) else {
             report.anomaly(format!("pc {} is not a command", th.pc));
@@ -1281,22 +1516,66 @@ fn exec_thread(
         *budget -= 1;
         report.steps += 1;
         *report.histogram.entry(name.clone()).or_insert(0) += 1;
+        report.first_tick.entry(cmd.index).or_insert(world.tick);
         if report.trace.len() < trace_limit {
             report.trace.push(prog.summary(&cmd));
         }
         let payload = prog.payload(&cmd);
         let mut next = cmd.cmd_next;
         let mut claimed = true;
+        let ev_before = world.events.len();
 
         // --- conditions -------------------------------------------
+        // DELAY is condition-shaped (its cmd_next is a NOT or an
+        // IF_JUMP at 55 of 56 corpus sites): the first evaluation
+        // arms the thread's timer and reads false; the thread
+        // blocks and re-evaluates at start+duration, when it
+        // reads true and the timer clears. A DELAY not feeding an
+        // IF_JUMP is the statement form: sleep, then continue.
+        if name == "DELAY" {
+            let dur = p2(payload);
+            if Vm::feeds_if_jump(prog, &cmd) {
+                match th.delay_timer {
+                    Some((start, d)) if world.tick >= start + d as u64 => {
+                        th.delay_timer = None;
+                        let or_mode = group_or_mode(prog, &cmd);
+                        th.combine(true, or_mode);
+                        th.pc = next;
+                        continue;
+                    }
+                    Some((start, d)) => {
+                        th.wait = Some(Wait::Until(start + d as u64));
+                        th.pc = cmd.index;
+                        return Outcome::Blocked;
+                    }
+                    None => {
+                        th.delay_timer = Some((world.tick, dur));
+                        let or_mode = group_or_mode(prog, &cmd);
+                        th.combine(false, or_mode);
+                        th.wait = Some(Wait::Until(world.tick + dur as u64));
+                        th.pc = cmd.index;
+                        return Outcome::Blocked;
+                    }
+                }
+            } else {
+                th.wait = Some(Wait::Until(world.tick + dur as u64));
+                th.pc = next;
+                return Outcome::Blocked;
+            }
+        }
         let cond_value: Option<bool> = if let Some(v) = eval_condition_free(prog, &cmd, &name, world) {
             Some(v)
         } else if (is_sim_condition(&name) || is_locate(&name)) && Vm::feeds_if_jump(prog, &cmd) {
-            *report
-                .unevaluated_conditions
-                .entry(name.clone())
-                .or_insert(0) += 1;
-            Some(false)
+            match sim_eval(prog, main_prog, &cmd, &name, world, true) {
+                Some(v) => Some(v),
+                None => {
+                    report.anomaly(format!(
+                        "sim condition {name} at {} has no evaluation",
+                        cmd.index
+                    ));
+                    Some(false)
+                }
+            }
         } else {
             None
         };
@@ -1397,7 +1676,10 @@ fn exec_thread(
             "STOP_EXEC" => {
                 return Outcome::Ended(ThreadEnd::StopExec);
             }
-            "DELAY" | "DELAY_HERE" => {
+            "DELAY_HERE" => {
+                // The blocking form: the thread sleeps exactly
+                // var2 ticks and resumes at the successor.
+                th.wait = Some(Wait::Until(world.tick + p2(payload) as u64));
                 th.pc = cmd.cmd_next;
                 return Outcome::Blocked;
             }
@@ -1420,26 +1702,38 @@ fn exec_thread(
             }
             _ => {
                 if is_locate(&name) {
-                    // Standalone LOCATE: the wait construct. At
-                    // rest the area test never holds, so the
-                    // thread waits here (retried next pass).
-                    return Outcome::Blocked;
-                }
-                // --- genuine state effects -------------------------
-                let div_zero = matches!(
+                    // Standalone LOCATE: the wait construct. If
+                    // the area test holds the thread proceeds;
+                    // otherwise it waits here until the world
+                    // changes (the scheduler re-tests the wait
+                    // whenever the run is resumed).
+                    if locate_eval(prog, world, &cmd, &name) {
+                        // fall through to cmd_next
+                    } else {
+                        th.wait = Some(Wait::Locate(cmd.index));
+                        th.pc = cmd.index;
+                        return Outcome::Blocked;
+                    }
+                } else if is_sim_condition(&name) {
+                    // A sim condition not feeding an IF_JUMP has
+                    // no flag consumer; it is still evaluated for
+                    // its state effects (MODEL_CHECK consume) and
+                    // recorded.
+                    let _ = sim_eval(prog, main_prog, &cmd, &name, world, true);
+                    world.ops.insert(prog.summary(&cmd));
+                } else if (matches!(
                     name.as_str(),
                     "S_IS_S_DIV_I" | "S_IS_S_MOD_I"
-                ) && i32_at(payload, 4) == 0
-                    || matches!(name.as_str(), "S_IS_S_DIV_S" | "S_IS_S_MOD_S")
-                        && world.var(u16::from_le_bytes([payload[4], payload[5]])) == 0;
-                if div_zero {
+                ) && i32_at(payload, 4) == 0)
+                    || (matches!(name.as_str(), "S_IS_S_DIV_S" | "S_IS_S_MOD_S")
+                        && world.var(u16::from_le_bytes([payload[4], payload[5]])) == 0)
+                {
                     report.anomaly(format!("division by zero at {}", cmd.index));
                     return Outcome::Ended(ThreadEnd::Fault(format!(
                         "division by zero at {}",
                         cmd.index
                     )));
-                }
-                if state_effect_free(prog, &cmd, &name, world) {
+                } else if state_effect_free(prog, &cmd, &name, world) {
                     // claimed
                 } else if is_thread_declare(&name) {
                     register_thread_free(prog, &cmd, world);
@@ -1457,6 +1751,9 @@ fn exec_thread(
         if !claimed {
             *report.unmodelled.entry(name.clone()).or_insert(0) += 1;
         }
+        for ev in &world.events[ev_before..] {
+            report.event_ticks.push((ev.clone(), world.tick));
+        }
         if next == u16::MAX {
             return Outcome::Ended(ThreadEnd::Sentinel);
         }
@@ -1471,13 +1768,269 @@ fn exec_thread(
     }
 }
 
+/// The rect carried by a ONEVAR_RECT payload: (pos.x, pos.y,
+/// pos.z, size.x, size.y) as raw SCR_f values.
+fn rect_of(payload: &[u8]) -> (i32, i32, i32, i32, i32) {
+    (
+        i32_at(payload, 4),
+        i32_at(payload, 8),
+        i32_at(payload, 12),
+        i32_at(payload, 16),
+        i32_at(payload, 20),
+    )
+}
+
+/// Is an entity inside a rect? Reading (labelled inference in
+/// the M3 receipt): pos is the rect centre and size the
+/// half-extent per axis; the z test compares block floors and is
+/// skipped when the rect z is the SCR_EMPTYCOORD sentinel
+/// (255.0 in SCR_f raw).
+fn in_rect(e: &crate::world::Entity, rect: (i32, i32, i32, i32, i32)) -> bool {
+    let (px, py, pz, sx, sy) = rect;
+    if (e.x - px).abs() > sx || (e.y - py).abs() > sy {
+        return false;
+    }
+    if pz == 255 * 16384 {
+        return true;
+    }
+    e.z.div_euclid(16384) == pz.div_euclid(16384)
+}
+
+/// The LOCATE test for a char against a ONEVAR_RECT payload,
+/// with the compiled form's mode: ANY (in the area), ONFOOT
+/// (in the area and not in a car), BY_CAR (in the area and in
+/// a car). Used by the condition path and by the scheduler's
+/// standalone-LOCATE wait check.
+fn locate_test(world: &World, name: &str, payload: &[u8]) -> bool {
+    let Some(e) = world.entity(p1(payload)) else {
+        return false;
+    };
+    if !in_rect(e, rect_of(payload)) {
+        return false;
+    }
+    match name {
+        "LOCATE_CHAR_ONFOOT" => e.in_car.is_none(),
+        "LOCATE_CHAR_BY_CAR" => e.in_car.is_some(),
+        _ => true,
+    }
+}
+
+/// The full LOCATE test for one command (both payload layouts):
+/// ONEVAR_RECT forms test the char against the rect; SIX_PARAMS
+/// forms (LOC_SEC_* / LOC_SECOND_CHAR) test char2 against char1
+/// with size half-extents.
+fn locate_eval(prog: &Program, world: &World, cmd: &Command, name: &str) -> bool {
+    let payload = prog.payload(cmd);
+    if name.starts_with("LOC_SEC") || name == "LOC_SECOND_CHAR" {
+        let (a, b) = (p1(payload), p2(payload));
+        let (sx, sy) = (i32_at(payload, 4), i32_at(payload, 8));
+        return match (world.entity(a), world.entity(b)) {
+            (Some(ea), Some(eb)) => {
+                (eb.x - ea.x).abs() <= sx
+                    && (eb.y - ea.y).abs() <= sy
+                    && match name {
+                        "LOC_SEC_CHAR_CAR" => eb.in_car.is_some(),
+                        _ => true,
+                    }
+            }
+            _ => false,
+        };
+    }
+    locate_test(world, name, payload)
+}
+
+/// Evaluate one sim condition genuinely against the M3 world
+/// state. Returns None when `name` is not a sim condition.
+/// Operand conventions are the corpus's own (measured at M3):
+/// var1 is the entity's variable slot (slot 1 = the player),
+/// var2 the parameter, and FOUR_PARAMS conditions carry their
+/// value operand as the i32 at payload offset 4. Threshold
+/// directions: CHECK_HEADS is strictly greater (the published
+/// source form is CHECK_HEADS_GREATER); the >= directions of
+/// CHECK_HEALTH / CHECK_CAR_DAMAGE / CHECK_NUM_ALIVE are
+/// inferences, labelled in the M3 receipt.
+#[allow(clippy::too_many_arguments)]
+fn sim_eval(
+    prog: &Program,
+    main_prog: &Program,
+    cmd: &Command,
+    name: &str,
+    world: &mut World,
+    consume_model_check: bool,
+) -> Option<bool> {
+    if is_locate(name) {
+        return Some(locate_eval(prog, world, cmd, name));
+    }
+    if !is_sim_condition(name) {
+        return None;
+    }
+    let payload = prog.payload(cmd);
+    let v1 = p1(payload);
+    let v2 = p2(payload);
+    let v2i = p2i(payload) as i32;
+    let v3i = i32_at(payload, 4);
+    let e = world.entity(v1);
+    let v = match name {
+        "IS_CHAR_IN_CAR" => e.map(|x| x.in_car == Some(v2)).unwrap_or(false),
+        "IS_CHAR_IN_ANY_CAR" => e.map(|x| x.in_car.is_some()).unwrap_or(false),
+        "IS_CHAR_IN_MODEL" => e
+            .and_then(|x| x.in_car)
+            .and_then(|car| world.entity(car))
+            .map(|c| c.model == v3i)
+            .unwrap_or(false),
+        "IS_GROUP_IN_CAR" => match e {
+            None => false,
+            Some(x) => match x.group {
+                None => x.in_car == Some(v2),
+                Some(g) => world
+                    .entities
+                    .values()
+                    .any(|m| m.group == Some(g) && m.in_car == Some(v2)),
+            },
+        },
+        "CHECK_HEALTH" => e.map(|x| x.health >= v2i).unwrap_or(false),
+        "HAS_CHAR_DIED" => e.map(|x| x.dead).unwrap_or(false),
+        "CHAR_ARRESTED" => e.map(|x| x.arrested).unwrap_or(false),
+        "CHECK_CAR_DAMAGE" => e.map(|x| x.damage >= v2i).unwrap_or(false),
+        "IS_CHAR_OBJ_PASS" => e.map(|x| x.obj_pass).unwrap_or(false),
+        "IS_CHAR_OBJ_FAIL" => e.map(|x| x.obj_fail).unwrap_or(false),
+        "IS_CAR_WRECKED" => e.map(|x| x.wrecked).unwrap_or(false),
+        "IS_CAR_CRUSHED" => e.map(|x| x.crushed).unwrap_or(false),
+        "CAR_SUNK" | "CHAR_SUNK" => e.map(|x| x.sunk).unwrap_or(false),
+        "CHECK_CAR_MODEL" => e.map(|x| x.model == v3i).unwrap_or(false),
+        "CHECK_CAR_REMAP" => e.map(|x| x.remap == v3i).unwrap_or(false),
+        "CHECK_OBJ_MODEL" => e.map(|x| x.model == v3i).unwrap_or(false),
+        "CHECK_CAR_BOTH" => e.map(|x| x.model == v2i && x.remap == v3i).unwrap_or(false),
+        "IS_CAR_IN_BLOCK" => {
+            // Operand meaning not established by any published
+            // form in the lab evidence; the car's block triple
+            // is compared against the parameter as a packed
+            // block index (x + 256*y). Recorded UNKNOWN in the
+            // M3 receipt; 4 corpus sites.
+            e.map(|x| {
+                let (bx, by, _) = x.block();
+                bx + 256 * by == v2i
+            })
+            .unwrap_or(false)
+        }
+        "CAR_IN_AREA" | "CAR_WRECK_IN_LOCATION" => {
+            let in_area = e.map(|x| in_rect(x, rect_of(payload))).unwrap_or(false);
+            if name == "CAR_IN_AREA" {
+                in_area
+            } else {
+                in_area && e.map(|x| x.wrecked).unwrap_or(false)
+            }
+        }
+        "IS_ITEM_ONSCREEN" => world.onscreen_items.contains(&v1),
+        "POINT_ONSCREEN" => {
+            // A point is on screen only under a camera; the
+            // camera is M4's and no point is on screen at M3.
+            // Evaluated genuinely over that (empty) state.
+            false
+        }
+        "IS_CHAR_FIRE_ONSCREEN" => {
+            e.map(|x| x.on_fire).unwrap_or(false) && world.onscreen_items.contains(&v1)
+        }
+        "IS_CHAR_IN_ZONE" | "IS_CHAR_IN_GANG" => {
+            // var2 is a string id naming a map zone (the
+            // published forms are IS_CHAR_IN_ZONE /
+            // IS_CHAR_IN_GANGZONE over the same machinery).
+            match main_prog.string_value(v2) {
+                Some(zname) => world.char_in_zone(v1, zname),
+                None => false,
+            }
+        }
+        "CHECK_NUM_ALIVE" => world.group_alive_count(v1) >= v2i,
+        "HAS_CAR_WEAPON" => e.map(|x| x.weapons.contains(&v3i)).unwrap_or(false),
+        "IS_CHAR_HORN" => e.map(|x| x.horn).unwrap_or(false),
+        "CHECK_MAX_PASS" => world.car_occupants(v1) >= v2i,
+        "IS_TRAILER_ATT" => e.and_then(|x| x.trailer_attached).is_some(),
+        "IS_CAR_ON_TRAIL" => e.and_then(|x| x.on_trailer).is_some(),
+        "SPOTTED_PLAYER" => e.map(|x| x.spotted_player).unwrap_or(false),
+        "BEEN_PUNCHED_BY" => world.punches.contains(&(v1, v2)),
+        "PUNCHED_SOMEONE" => world.punches.contains(&(v2, v1)),
+        "CHECK_HEADS" => e.map(|x| x.heads > v2i).unwrap_or(false),
+        "CHECK_DEATH_ARR" => world.death_arrest_executed,
+        "CHECK_BONUS1" => world.bonuses.get(&v1).map(|b| b.passed).unwrap_or(false),
+        "CHECK_BONUS2" => world.bonuses.get(&v1).map(|b| b.failed).unwrap_or(false),
+        "CHECK_BONUS3" => world.bonuses.get(&v1).map(|b| b.finished).unwrap_or(false),
+        "MODEL_CHECK" => {
+            if world.model_check_pending {
+                if consume_model_check {
+                    world.model_check_pending = false;
+                }
+                true
+            } else {
+                false
+            }
+        }
+        "CARBOMB_ACTIVE" => e.map(|x| x.carbomb).unwrap_or(false),
+        "WEAP_HIT_CAR" => world.weapon_hits.contains(&(v1, v3i)),
+        "ANY_WEAPON_HIT_CAR" => world.weapon_hits.iter().any(|(car, _)| *car == v1),
+        "LAST_WEAPON_HIT" | "CHECK_WEAPONHIT" => world.char_hits.contains(&(v1, v3i)),
+        "IS_CHAR_STOPPED" => e.map(|x| x.stopped).unwrap_or(false),
+        "IS_CHAR_STUNNED" => e.map(|x| x.stunned).unwrap_or(false),
+        "CHECK_CAR_DRIVER" | "CAR_GOT_DRIVER" => {
+            e.and_then(|x| x.driver).is_some()
+        }
+        "IS_ALARM_RINGING" => world.alarms_ringing.contains(&v1),
+        "IS_CHAR_ON_FIRE" => e.map(|x| x.on_fire).unwrap_or(false),
+        "GROUP_IN_AREA" => {
+            let rect = rect_of(payload);
+            let g = e.and_then(|x| x.group);
+            let members: Vec<&crate::world::Entity> = world
+                .entities
+                .values()
+                .filter(|m| match g {
+                    Some(g) => m.group == Some(g),
+                    None => false,
+                })
+                .collect();
+            !members.is_empty() && members.iter().all(|m| in_rect(m, rect))
+        }
+        "CHECK_CURRENT_WEAPON" => {
+            // The char's current weapon is the last GIVE_WEAPON
+            // attribute the VM recorded for the slot.
+            world
+                .attributes
+                .get(&(v1, "GIVE_WEAPON1".to_string()))
+                .copied()
+                .unwrap_or(0)
+                == v3i
+        }
+        "CAR_IN_AIR" | "CHAR_IN_AIR" => e.map(|x| x.in_air).unwrap_or(false),
+        "IS_BUS_FULL" => {
+            // A bus is full when its occupant count reaches the
+            // corpus's passenger-capacity reading of var2.
+            e.map(|_| world.car_occupants(v1) >= v2i && v2i > 0)
+                .unwrap_or(false)
+        }
+        "IS_CHAR_FIRING_AREA" => {
+            e.map(|x| x.firing && in_rect(x, rect_of(payload)))
+                .unwrap_or(false)
+        }
+        "CHECK_PHONE" => world.phones.values().any(|p| p.answered),
+        "CHECK_PHONETIMER" => world.phones.values().any(|p| p.timer_failed),
+        "PARK_FINISHED" => world.park_finished,
+        "GET_CAR_FROM_CRANE" => world.crane_holding.get(&v1).copied().unwrap_or(false),
+        "EMERG_LIGHTS_ON" => e.map(|x| x.emerg_lights).unwrap_or(false),
+        "STOP_LOCATE_CHAR_ANY" | "STOP_LOCATE_CHAR_FOOT" | "STOP_LOCATE_CHAR_CAR" => {
+            // LOCATE_STOPPED_CHARACTER_*: the char is in the
+            // rect and stopped there.
+            locate_test(world, "LOCATE_CHAR_ANY", payload)
+                && e.map(|x| x.stopped).unwrap_or(false)
+        }
+        _ => return None,
+    };
+    Some(v)
+}
+
 fn eval_condition_free(
     prog: &Program,
     cmd: &Command,
     name: &str,
     world: &World,
-) -> Option<bool> {
-    let payload = prog.payload(cmd);
+) -> Option<bool> {    let payload = prog.payload(cmd);
     if COMPARISONS_I.contains(&name) {
         Some(compare(name, world.var(p1(payload)), p2i(payload) as i32))
     } else if COMPARISONS_S.contains(&name) {
@@ -1624,10 +2177,10 @@ impl Vm {
                 continue;
             }
             if (is_sim_condition(&name) || is_locate(&name)) && Self::feeds_if_jump(prog, &cmd) {
-                *report
-                    .unevaluated_conditions
-                    .entry(name.clone())
-                    .or_insert(0) += 1;
+                // A sim condition in the open region: evaluated
+                // genuinely for the record (M3); the sweep takes
+                // no branch. MODEL_CHECK does not consume here.
+                let _ = sim_eval(prog, &self.main, &cmd, &name, world, false);
                 continue;
             }
             if state_effect_free(prog, &cmd, &name, world) {
@@ -1673,89 +2226,131 @@ impl Vm {
         self.run_sweep_for(&self.main.clone_ref(), "LEVELSTART", world, trace_limit)
     }
 
-    /// One pass over a program: the main thread (or its blocked
-    /// resume) plus live and newly spawned exec threads, in queue
-    /// order. Suspended launches are returned for the caller to
-    /// service between passes. Returns the main thread's end, if
-    /// it ended this pass.
+    /// Advance a resumable run of `prog` under the M3
+    /// cooperative tick scheduler: runnable threads run to
+    /// block/end in queue order (newly spawned threads join the
+    /// same tick's queue); when no thread is runnable the clock
+    /// fast-forwards to the nearest timer wake; when no timers
+    /// remain the run is QUIESCENT — no thread can advance
+    /// without an external world change. Quiescence is the fixed
+    /// point: it replaces M2's whole-pass re-execution, under
+    /// which the main thread re-ran from LEVELSTART on every
+    /// pass and post-LEVELSTART effects (the respect drift)
+    /// applied once per pass. Here the main thread runs exactly
+    /// once, so each effect applies exactly once. Suspended
+    /// launches are returned for the caller to service.
     #[allow(clippy::too_many_arguments)]
-    fn run_pass(
+    fn run_ticks(
         &self,
         prog: &Program,
         world: &mut World,
-        main_saved: &mut Option<ThreadState>,
-        exec_live: &mut Vec<ThreadState>,
+        run: &mut ProgRun,
         start: u16,
         budget: &mut usize,
         report: &mut ThreadReport,
         trace_limit: usize,
-    ) -> (Option<ThreadEnd>, Vec<(String, ThreadState)>) {
-        let mut queue: VecDeque<ThreadState> = VecDeque::new();
-        let main_th = match main_saved.take() {
-            Some(t) => t,
-            None => ThreadState::new(start, true),
-        };
-        queue.push_back(main_th);
-        for th in std::mem::take(exec_live) {
-            queue.push_back(th);
-        }
-        let mut main_end: Option<ThreadEnd> = None;
+        max_ticks: u64,
+    ) -> Vec<(String, ThreadState)> {
+        let start_tick = world.tick;
+        let tick_deadline = start_tick + max_ticks;
         let mut launches: Vec<(String, ThreadState)> = Vec::new();
-        while let Some(mut th) = queue.pop_front() {
-            report.threads_run += 1;
-            let mut spawns: Vec<ThreadState> = Vec::new();
-            let outcome = exec_thread(
-                prog,
-                &self.main,
-                world,
-                &mut th,
-                budget,
-                report,
-                trace_limit,
-                &mut spawns,
-            );
-            for s in spawns {
-                queue.push_back(s);
-            }
-            match outcome {
-                Outcome::Ended(e) => {
-                    if th.is_main {
-                        report.final_pc = Some(th.pc);
-                        main_end = Some(e);
+        if !run.started {
+            run.threads.push(ThreadState::new(start, true));
+            run.started = true;
+        }
+        loop {
+            // Scan for a runnable thread; remember the nearest
+            // timer wake on the way.
+            let mut runnable: Option<usize> = None;
+            let mut next_wake: Option<u64> = None;
+            for (i, th) in run.threads.iter().enumerate() {
+                match th.wait {
+                    None => {
+                        runnable = Some(i);
+                        break;
                     }
-                }
-                Outcome::Blocked => {
-                    if th.is_main {
-                        *main_saved = Some(th);
-                    } else {
-                        exec_live.push(th);
-                    }
-                }
-                Outcome::Launch(key) => {
-                    launches.push((key, th));
-                }
-            }
-            if *budget == 0 {
-                // Save everything still queued and stop the pass.
-                for rest in queue.drain(..) {
-                    if rest.is_main {
-                        *main_saved = Some(rest);
-                        if main_end.is_none() {
-                            main_end = Some(ThreadEnd::StepCap);
+                    Some(Wait::Until(t)) => {
+                        if world.tick >= t {
+                            runnable = Some(i);
+                            break;
                         }
-                    } else {
-                        exec_live.push(rest);
+                        next_wake = Some(next_wake.map_or(t, |w: u64| w.min(t)));
+                    }
+                    Some(Wait::Locate(idx)) => {
+                        let holds = prog
+                            .commands
+                            .get(&idx)
+                            .map(|c| locate_eval(prog, world, c, &name_of(c.type_code)))
+                            .unwrap_or(true);
+                        if holds {
+                            runnable = Some(i);
+                            break;
+                        }
                     }
                 }
-                break;
+            }
+            if let Some(i) = runnable {
+                let mut th = run.threads.remove(i);
+                th.wait = None;
+                report.threads_run += 1;
+                let mut spawns: Vec<ThreadState> = Vec::new();
+                let outcome = exec_thread(
+                    prog,
+                    &self.main,
+                    world,
+                    &mut th,
+                    budget,
+                    report,
+                    trace_limit,
+                    &mut spawns,
+                );
+                for s in spawns {
+                    run.threads.push(s);
+                }
+                match outcome {
+                    Outcome::Ended(e) => {
+                        if th.is_main {
+                            report.final_pc = Some(th.pc);
+                            run.main_end = Some(e);
+                        }
+                    }
+                    Outcome::Blocked => run.threads.push(th),
+                    Outcome::Launch(key) => launches.push((key, th)),
+                }
+                if *budget == 0 {
+                    if run.main_end.is_none()
+                        && run.threads.iter().any(|t| t.is_main)
+                    {
+                        run.main_end = Some(ThreadEnd::StepCap);
+                    }
+                    break;
+                }
+                continue;
+            }
+            match next_wake {
+                Some(w) => {
+                    if w > tick_deadline {
+                        break;
+                    }
+                    world.tick = w;
+                }
+                None => {
+                    report.quiescent = true;
+                    break;
+                }
             }
         }
-        (main_end, launches)
+        report.ticks += world.tick - start_tick;
+        report.waiting_at = run.waiting_pcs();
+        launches
     }
 
-    /// One main-thread pass over the district script
-    /// (M1-compatible entry). Missions launched by the pass are
-    /// serviced after it, before the next pass.
+    /// One tick-scheduled run of the district main program
+    /// (M1/M2-compatible entry point; the pass model is gone —
+    /// a "run" now advances to quiescence, cap, or end).
+    /// Missions launched during the run are serviced after it;
+    /// the launching thread is requeued and a later `run_thread`
+    /// call resumes it.
     pub fn run_thread(
         &mut self,
         world: &mut World,
@@ -1763,37 +2358,52 @@ impl Vm {
         max_steps: usize,
         trace_limit: usize,
     ) -> ThreadReport {
+        self.run_thread_ticks(world, start, max_steps, trace_limit, 1_000_000)
+    }
+
+    /// `run_thread` with an explicit tick budget.
+    pub fn run_thread_ticks(
+        &mut self,
+        world: &mut World,
+        start: u16,
+        max_steps: usize,
+        trace_limit: usize,
+        max_ticks: u64,
+    ) -> ThreadReport {
         let mut report = ThreadReport {
             start,
             ..Default::default()
         };
         let mut budget = max_steps;
         let prog = self.main.clone_ref();
-        // Take the cross-pass thread state out (run_pass borrows
-        // the Vm immutably), run the pass, put the state back.
-        let mut saved = self.main_saved.take();
-        let mut live = std::mem::take(&mut self.exec_live);
-        let (end, launches) = self.run_pass(
+        let mut run = std::mem::take(&mut self.main_run);
+        let launches = self.run_ticks(
             &prog,
             world,
-            &mut saved,
-            &mut live,
+            &mut run,
             start,
             &mut budget,
             &mut report,
             trace_limit,
+            max_ticks,
         );
-        self.main_saved = saved;
-        self.exec_live = live;
-        report.end = end;
+        self.main_run = run;
+        let had_launches = !launches.is_empty();
         for (key, th) in launches {
             self.service_launch(world, &key, th, max_steps, trace_limit, &mut report);
+        }
+        report.end = self.main_run.main_end.clone();
+        report.waiting_at = self.main_run.waiting_pcs();
+        if had_launches {
+            // The launching thread was requeued; the run is
+            // suspended, not quiescent.
+            report.quiescent = false;
         }
         report
     }
 
     /// Run a launched mission to completion in the same world,
-    /// then requeue the launching thread for the next pass.
+    /// then requeue the launching thread in the main run.
     fn service_launch(
         &mut self,
         world: &mut World,
@@ -1812,17 +2422,12 @@ impl Vm {
             let sub = self.run_mission_inline(world, key, max_steps, trace_limit);
             report.merge(sub);
         }
-        // The launching thread resumes next pass.
-        if th.is_main {
-            self.main_saved = Some(th);
-        } else {
-            self.exec_live.push(th);
-        }
+        // The launching thread resumes on the next run.
+        self.main_run.threads.push(th);
     }
 
-    /// Sweep (once) + passes of a mission program in the current
-    /// world, until the mission thread ends or its passes stop
-    /// changing state (two identical consecutive hashes).
+    /// Sweep (once) + one tick-scheduled run of a mission program
+    /// in the current world, to quiescence / cap / end.
     fn run_mission_inline(
         &mut self,
         world: &mut World,
@@ -1843,60 +2448,45 @@ impl Vm {
             total.anomalies.push(format!("mission {key}: no MISSIONSTART"));
             return total;
         };
-        let mut main_saved: Option<ThreadState> = None;
-        let mut exec_live: Vec<ThreadState> = Vec::new();
-        let mut prev_hash: Option<String> = None;
-        for _ in 0..60 {
-            let mut budget = max_steps;
-            let mut rep = ThreadReport {
-                start,
-                ..Default::default()
-            };
-            let (end, launches) = self.run_pass(
-                &prog,
-                world,
-                &mut main_saved,
-                &mut exec_live,
-                start,
-                &mut budget,
-                &mut rep,
-                trace_limit,
-            );
-            rep.end = end.clone();
-            total.merge(rep);
-            for (k2, th) in launches {
-                // Missions never launch in the corpus; if one did,
-                // record and drop the thread (no recursion).
-                total.anomalies.push(format!(
-                    "mission {key}: nested LAUNCH_MISSION {k2} not serviced"
-                ));
-                let _ = th;
-            }
-            let hash = crate::sha256::sha256_hex(world.canonical().as_bytes());
-            let ended = matches!(
-                end,
-                Some(ThreadEnd::MissionEnd)
-                    | Some(ThreadEnd::FinishedMission)
-                    | Some(ThreadEnd::Fault(_))
-            );
-            if ended || prev_hash.as_deref() == Some(hash.as_str()) {
-                break;
-            }
-            prev_hash = Some(hash);
+        let mut run = ProgRun::default();
+        let mut rep = ThreadReport {
+            start,
+            ..Default::default()
+        };
+        let mut budget = max_steps;
+        let launches = self.run_ticks(
+            &prog,
+            world,
+            &mut run,
+            start,
+            &mut budget,
+            &mut rep,
+            trace_limit,
+            1_000_000,
+        );
+        rep.end = run.main_end.clone();
+        for (k2, _th) in launches {
+            // Missions never launch in the corpus; if one did,
+            // record it (no recursion).
+            rep.anomalies.push(format!(
+                "mission {key}: nested LAUNCH_MISSION {k2} not serviced"
+            ));
         }
+        total.merge(rep);
+        total.end = run.main_end.clone();
         total
     }
 
-    /// Standalone verification run of one mission: sweep + passes
-    /// in a fresh world (the caller supplies it), returning the
-    /// sweep report followed by one report per pass.
+    /// Standalone verification run of one mission: sweep + one
+    /// tick-scheduled run in the caller-supplied world. Returns
+    /// [sweep report, run report].
     pub fn run_mission_standalone(
         &mut self,
         world: &mut World,
         key: &str,
         max_steps: usize,
         trace_limit: usize,
-        max_passes: usize,
+        max_ticks: u64,
     ) -> Vec<ThreadReport> {
         let mut out = Vec::new();
         let Some(prog) = self.missions.get(key).map(|p| p.clone_ref()) else {
@@ -1908,44 +2498,107 @@ impl Vm {
         let sweep = self.run_sweep_for(&prog, "MISSIONSTART", world, trace_limit);
         let start = sweep.final_pc.unwrap_or(0);
         out.push(sweep);
-        let mut main_saved: Option<ThreadState> = None;
-        let mut exec_live: Vec<ThreadState> = Vec::new();
-        let mut prev_hash: Option<String> = None;
-        for _ in 0..max_passes {
-            let mut budget = max_steps;
-            let mut rep = ThreadReport {
-                start,
-                ..Default::default()
-            };
-            let (end, launches) = self.run_pass(
-                &prog,
-                world,
-                &mut main_saved,
-                &mut exec_live,
-                start,
-                &mut budget,
-                &mut rep,
-                trace_limit,
-            );
-            rep.end = end.clone();
-            for (k2, _th) in launches {
-                rep.anomalies
-                    .push(format!("nested LAUNCH_MISSION {k2} not serviced"));
-            }
-            let hash = crate::sha256::sha256_hex(world.canonical().as_bytes());
-            let ended = matches!(
-                end,
-                Some(ThreadEnd::MissionEnd)
-                    | Some(ThreadEnd::FinishedMission)
-                    | Some(ThreadEnd::Fault(_))
-            );
-            out.push(rep);
-            if ended || prev_hash.as_deref() == Some(hash.as_str()) {
-                break;
-            }
-            prev_hash = Some(hash);
+        let mut run = ProgRun::default();
+        let mut rep = ThreadReport {
+            start,
+            ..Default::default()
+        };
+        let mut budget = max_steps;
+        let launches = self.run_ticks(
+            &prog,
+            world,
+            &mut run,
+            start,
+            &mut budget,
+            &mut rep,
+            trace_limit,
+            max_ticks,
+        );
+        rep.end = run.main_end.clone();
+        for (k2, _th) in launches {
+            rep.anomalies
+                .push(format!("nested LAUNCH_MISSION {k2} not serviced"));
         }
+        out.push(rep);
         out
+    }
+
+    /// Begin a staged mission run (the scenario mechanism):
+    /// sweep the mission in `world` and return the sweep report
+    /// plus a resumable run handle. The caller advances the run,
+    /// mutates the world through the simulation API, and resumes
+    /// — the shape of the M3 adversarial scenarios.
+    pub fn mission_run_begin(
+        &mut self,
+        world: &mut World,
+        key: &str,
+        trace_limit: usize,
+    ) -> Option<(ThreadReport, MissionRun)> {
+        let prog = self.missions.get(key)?.clone_ref();
+        let sweep = self.run_sweep_for(&prog, "MISSIONSTART", world, trace_limit);
+        let start = sweep.final_pc.unwrap_or(0);
+        Some((
+            sweep,
+            MissionRun {
+                prog,
+                run: ProgRun::default(),
+                start,
+                key: key.to_string(),
+            },
+        ))
+    }
+
+    /// Advance a staged mission run to quiescence / cap / end.
+    pub fn mission_run_resume(
+        &mut self,
+        world: &mut World,
+        mr: &mut MissionRun,
+        max_steps: usize,
+        trace_limit: usize,
+        max_ticks: u64,
+    ) -> ThreadReport {
+        let mut rep = ThreadReport {
+            start: mr.start,
+            ..Default::default()
+        };
+        let mut budget = max_steps;
+        let prog = mr.prog.clone_ref();
+        let launches = self.run_ticks(
+            &prog,
+            world,
+            &mut mr.run,
+            mr.start,
+            &mut budget,
+            &mut rep,
+            trace_limit,
+            max_ticks,
+        );
+        rep.end = mr.run.main_end.clone();
+        for (k2, _th) in launches {
+            rep.anomalies
+                .push(format!("nested LAUNCH_MISSION {k2} not serviced"));
+        }
+        rep
+    }
+}
+
+/// A staged, resumable mission run (see `Vm::mission_run_begin`).
+pub struct MissionRun {
+    prog: Program,
+    run: ProgRun,
+    start: u16,
+    /// The mission's filename key.
+    pub key: String,
+}
+
+impl MissionRun {
+    /// Program counters of the threads still waiting.
+    pub fn waiting_pcs(&self) -> Vec<u16> {
+        self.run.waiting_pcs()
+    }
+    /// The mission thread's end, once it has ended.
+    pub fn main_end(&self) -> Option<&ThreadEnd> {
+        self.run.main_end()
     }
 }
 

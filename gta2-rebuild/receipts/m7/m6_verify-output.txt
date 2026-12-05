@@ -1,0 +1,69 @@
+V1 trace format and bindings:
+  [PASS] round-trip: serialize -> parse -> serialize is byte-identical
+  [PASS] bits_at: held state is the last change point at or before the tick
+  [PASS] rejection: unknown actions, non-increasing ticks and bad headers are rejected
+  [PASS] keyboard bindings: every action has a keyboard binding (manager k* names)
+  [PASS] gamepad bindings: pad directions bound (j* names); kup/jup both resolve to forward
+V2 compositions:
+  [PASS] inventory: 30 MMP + 3 district + 9 bonus = 42 compositions
+  [PASS] load tests: every MMP and district composition resolves and parses all bound assets; bonus compositions resolve GMP+SCR with STY unbound (no STY in evidence)
+V3 LOCATE walk (trace-driven):
+  site: bil/bil_ze1.scr thread waits at #1208 LOCATE rect centre=(2179072, 3776512) half-extents=(8192, 8192)
+  [PASS] control (empty trace): with no input the thread is still waiting at the LOCATE after 400 ticks
+  [PASS] walk proceeds: the thread leaves #1208 after the player enters the rect (entry tick Some(3456))
+  [PASS] determinism: two fresh runs of the same trace: same entry tick, same state hash ac66e15872710fd970a704a93f8530e26373085439c2c2222dd539eefafc856a
+V4 horn gate (bil_re2, trace-driven):
+  [PASS] gate is live at rest: IS_CHAR_HORN evaluated 1538x in the at-rest run; thread polls in {1365}
+  [PASS] control (idle): 30 idle ticks: no new events, gate stays shut
+  [PASS] trace chain: walk -> enter_car 28127 -> horn=true all appear in the applied-input log
+  [PASS] horn field is trace-driven: entity(1).horn true inside the held window, false after release; IS_CHAR_HORN evaluated 2400x during the window (it reads exactly this field)
+  [PASS] gate conjunction audited: the #1240 gate conjoins IS_CHAR_HORN with IS_CHAR_IN_CAR(1, gang car) and a LOC_SEC_CHAR_CAR positioning phase; horn alone correctly does not fire brief 3527 — end-to-end gate is S6-gated (UNKNOWN at M6), the input side is proven above
+V5 front-end lifecycle:
+  [PASS] district in level: bil composition loaded; LEVELSTART fired in the session world
+  [PASS] input slice moves the player: player Some((729088, 1671168)) -> Some((790528, 1671168)) under the trace; still InLevel
+  [PASS] bonus in level: mike2m composition loaded; LEVELSTART fired
+  [PASS] FINISH_LEVEL transition: the bonus level's own flow (death poll -> rating cascade -> FINISH_LEVEL) moved the machine to LevelFinished
+  [PASS] full sequence: transitions recorded: 28
+    Title -> ModeSelect (confirm)
+    ModeSelect -> Loading (confirm bil)
+    Loading -> InLevel (loaded)
+    InLevel -> ModeSelect (leave level)
+    ModeSelect: select downtown-2p
+    ModeSelect: select downtown-3p
+    ModeSelect: select downtown-4p
+    ModeSelect: select downtown-5p
+    ModeSelect: select downtown-6p
+    ModeSelect: select industrial-2p
+    ModeSelect: select industrial-3p
+    ModeSelect: select industrial-4p
+    ModeSelect: select industrial-5p
+    ModeSelect: select industrial-6p
+    ModeSelect: select lorne2e
+    ModeSelect: select lorne2h
+    ModeSelect: select lorne2m
+    ModeSelect: select mike1e
+    ModeSelect: select mike1h
+    ModeSelect: select mike1m
+    ModeSelect: select mike2e
+    ModeSelect: select mike2h
+    ModeSelect: select mike2m
+    ModeSelect -> Loading (confirm mike2m)
+    Loading -> InLevel (loaded)
+    InLevel -> LevelFinished (FINISH_LEVEL event)
+    LevelFinished -> ModeSelect (confirm after finish)
+    ModeSelect -> Title (back)
+V6 input census:
+  programs scanned: 109
+  IS_CHAR_HORN: 20 occurrences in 11 programs
+  IS_CHAR_FIRING_AREA: 0 occurrences in 0 programs
+  IS_CHAR_FIRE_ONSCREEN: 1 occurrences in 1 programs
+  PUNCHED_SOMEONE: 0 occurrences in 0 programs
+  BEEN_PUNCHED_BY: 1 occurrences in 1 programs
+  GET_LAST_PUNCHED: 0 occurrences in 0 programs
+  LOCATE_CHAR_ANY: 76 occurrences in 28 programs
+  LOCATE_CHAR_ONFOOT: 47 occurrences in 17 programs
+  LOCATE_CHAR_BY_CAR: 62 occurrences in 14 programs
+  IS_CHAR_IN_CAR: 284 occurrences in 37 programs
+  IS_CHAR_IN_ZONE: 102 occurrences in 15 programs
+  [PASS] census complete: 109 programs scanned (109 SCR corpus + MP/bonus mains); IS_CHAR_HORN x20
+m6_verify: ALL PASS
